@@ -1,0 +1,32 @@
+// Offline cache for the app shell. deploy.sh stamps VERSION; a new value makes iOS install fresh files.
+const VERSION = '20261214-1443';
+const CACHE = 'ika-deutsch-' + VERSION;
+const ASSETS = [
+  './', 'index.html', 'manifest.json', 'css/app.css',
+  'js/app.js', 'js/session.js', 'js/store.js', 'js/version.js',
+  'fonts/archivo-latin.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+];
+
+self.addEventListener('install', e => {
+  // cache: 'reload' skips the HTTP cache so a new version never stores stale files.
+  e.waitUntil(caches.open(CACHE)
+    .then(c => c.addAll(ASSETS.map(a => new Request(a, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => k.startsWith('ika-deutsch-') && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+
+// Only app-shell files come from the cache; everything else (test page, APIs) goes to the network.
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  const scope = new URL(self.registration.scope);
+  const rel = url.pathname.slice(scope.pathname.length) || './';
+  if (!ASSETS.includes(rel)) return;
+  e.respondWith(caches.match(rel === './' ? './' : rel, { ignoreSearch: true })
+    .then(hit => hit || fetch(e.request)));
+});
