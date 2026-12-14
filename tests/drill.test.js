@@ -125,3 +125,18 @@ Deno.test('placement: 7 per world, a world with 6 of 7 unlocks the next one', ()
   assertEquals(p.unlockedWorlds, ['w2']);
   assertEquals(p.placement.scores, { w1: '7/7', w2: '5/7', w3: '5/7' });
 });
+
+Deno.test('free training: weak items first in the mix, endless extension', async () => {
+  const D = await import('../js/drill.js');
+  const all = Object.keys(D.CONTENT).flatMap(D.worldItems);
+  const weakIds = all.slice(0, 10).map(i => i.id);
+  const batch = D.freeItems(Object.fromEntries(weakIds.map(id => [id, 1])));
+  assertEquals(batch.length, D.FREE_BATCH);
+  assertEquals(new Set(batch.map(i => i.id)).size, D.FREE_BATCH);
+  assertEquals(batch.filter(i => weakIds.includes(i.id)).length >= D.FREE_WEAK, true);
+  let run = D.newRun(batch);
+  for (let i = 0; i < D.FREE_BATCH; i++) run = D.answer(run, true);
+  assertEquals(D.isOver(run), true);
+  run = D.extendRun(run, D.freeItems({}));
+  assertEquals([D.isOver(run), run.items.length, D.score(run).right], [false, 40, 20]);
+});

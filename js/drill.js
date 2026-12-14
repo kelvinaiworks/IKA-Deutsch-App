@@ -203,3 +203,22 @@ export function itemById(id) {
   }
   return byId.get(id) || null;
 }
+
+/* ---------- free grammar training (endless, no round) ---------- */
+
+export const FREE_BATCH = 20;
+export const FREE_WEAK = 6; // up to 6 per batch from sentences you got wrong before
+
+// One batch from all worlds with content; the app asks for the next batch when this one is done.
+export function freeItems(mistakes = {}, rng = Math.random) {
+  const all = Object.keys(CONTENT).flatMap(worldItems);
+  const weak = sample(all.filter(it => mistakes[it.id]), FREE_WEAK, rng);
+  const ids = new Set(weak.map(it => it.id));
+  return shuffle([...weak, ...sample(all.filter(it => !ids.has(it.id)), FREE_BATCH - weak.length, rng)], rng);
+}
+
+// Appends a batch to a running drill without touching what was answered.
+export function extendRun(run, items) {
+  const start = run.items.length;
+  return { ...run, items: [...run.items, ...items], queue: [...run.queue, ...items.map((_, i) => start + i)] };
+}

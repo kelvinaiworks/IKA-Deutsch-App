@@ -1,0 +1,38 @@
+# INAKTIV. Zum Aktivieren nach .github/workflows/news.yml verschieben (braucht Secret ANTHROPIC_API_KEY).
+# Writes two fresh learning texts every morning into news/texte.json (see tools/news/job.ts).
+name: News-Texte
+
+on:
+  schedule:
+    - cron: "0 5 * * *"   # 05:00 UTC = 06:00 in winter, 07:00 in summer (Germany)
+  workflow_dispatch:       # "Run workflow" button for manual runs
+
+permissions:
+  contents: write
+
+concurrency:
+  group: news
+  cancel-in-progress: false
+
+jobs:
+  texte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Texte schreiben
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: deno run --allow-net --allow-env --allow-read=. --allow-write=news tools/news/job.ts
+      - name: Speichern
+        run: |
+          git config user.name "news-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add news/texte.json
+          git diff --cached --quiet && exit 0
+          git commit -m "News-Texte $(date +%Y-%m-%d)"
+          git pull --rebase -q
+          git push

@@ -10,5 +10,6 @@ git add -A
 git commit -q -m "${1:-Update} ($V)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+git pull -q --rebase
 git push -q
 echo "deployed $V"

@@ -132,6 +132,11 @@ function home() {
         <button class="btn lemon-btn" data-action="placement">Test starten</button>
       </div>`}
     ${mapCard()}
+    ${c ? '' : `<button class="card cardbtn" data-action="freeGrammar">
+      <h2 style="margin:0">Grammatik-Training</h2>
+      <span class="small mute">Nur Aufgaben, ohne Runde, so lange du willst</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>`}
     <button class="card cardbtn" data-go="wissen">
       <h2 style="margin:0">Erklärungen und Eselsbrücken</h2>
       <span class="small mute">Fälle, Artikel, Satzbau einfach erklärt</span>
@@ -368,9 +373,14 @@ function reviewCard() {
 
 function startDrill(kind, wi, li, fromRound) {
   const items = kind === 'test' ? D.placementItems() : kind === 'review' ? C.reviewItems(state.cards, today())
+    : kind === 'frei' ? D.freeItems(state.progress.mistakes)
     : kind === 'boss' ? D.bossItems(wi) : D.levelItems(wi, li);
   if (!items.length) { toast('Gerade nichts zu üben.'); return; }
-  const info = kind === 'review'
+  const info = kind === 'frei'
+    ? { title: 'Grammatik-Training', world: 'Artikel, Fälle, Satzbau',
+        rule: 'Aufgaben aus allen drei Welten, bunt gemischt und ohne Ende. Hör auf, wann du willst, mit "Beenden". Deine Fehler landen in der Wiederholung.',
+        tip: 'Sätze, die du früher falsch hattest, kommen öfter dran.' }
+    : kind === 'review'
     ? { title: 'Wiederholung', world: 'gemischt',
         rule: `${items.length} ${items.length === 1 ? 'Satz' : 'Sätze'} von früher, bunt gemischt. Richtig: Die Karte kommt erst nach 3, 7, 14, dann 30 Tagen wieder. Falsch: morgen nochmal.`,
         tip: 'Erst selbst überlegen, dann tippen. Genau dieses Abrufen macht das Wissen dauerhaft.' }
@@ -412,7 +422,10 @@ function settle(correct) {
 function nextItem() {
   clearTimeout(autoNext);
   if (!drill || !drill.ans) return;
-  if (D.isOver(drill.run)) return finishDrill();
+  if (D.isOver(drill.run)) {
+    if (drill.kind !== 'frei') return finishDrill();
+    drill.run = D.extendRun(drill.run, D.freeItems(state.progress.mistakes));
+  }
   prepItem();
   render();
 }
@@ -422,7 +435,9 @@ function finishDrill() {
   const sc = D.score(drill.run);
   let progress = state.progress, newlyPassed = false, placement = null;
   let cards = state.cards;
-  if (drill.kind === 'review') {
+  if (drill.kind === 'frei') {
+    progress = D.recordMistakes(progress, drill.run);
+  } else if (drill.kind === 'review') {
     drill.run.items.forEach((it, i) => { cards = C.grade(cards, it.id, !!drill.run.first[i], date); });
   } else if (drill.kind === 'test') {
     placement = D.placementResult(drill.run);
@@ -449,7 +464,7 @@ function finishDrill() {
 }
 
 function leaveDrill() {
-  const back = drill.fromRound && state.current ? 'runde' : drill.kind === 'test' || drill.kind === 'review' ? 'home' : 'karte';
+  const back = drill.fromRound && state.current ? 'runde' : ['test', 'review', 'frei'].includes(drill.kind) ? 'home' : 'karte';
   drill = null;
   show(back);
 }
@@ -461,7 +476,7 @@ function solution(it) {
 
 function ueben() {
   const d = drill;
-  const backLabel = d.fromRound && state.current ? '‹ Runde' : d.kind === 'test' || d.kind === 'review' ? '‹ Start' : '‹ Karte';
+  const backLabel = d.fromRound && state.current ? '‹ Runde' : ['test', 'review', 'frei'].includes(d.kind) ? '‹ Start' : '‹ Karte';
   if (d.view === 'rule') return `
     <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${d.info.world}</span></div>
     <h1>${d.info.title}</h1>
@@ -512,8 +527,8 @@ function ueben() {
     </div>
     <button class="btn ${a.correct ? 'ghost' : ''}" data-action="next">Weiter</button>`;
   return `
-    <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${pos} / ${run.queue.length}</span></div>
-    <div class="qbar"><i style="width:${Math.round(100 * run.pos / run.queue.length)}%"></i></div>
+    <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button>${d.kind === 'frei' ? `<span class="mute small">${D.score(run).right} richtig · <button class="linkbtn" data-action="freiStop">Beenden</button></span>` : `<span class="mute small">${pos} / ${run.queue.length}</span>`}</div>
+    ${d.kind === 'frei' ? '' : `<div class="qbar"><i style="width:${Math.round(100 * run.pos / run.queue.length)}%"></i></div>`}
     <p class="mute small" style="margin-top:10px">${again ? 'Nochmal, diesmal sitzt es' : d.info.title}</p>
     ${body}
     ${feedback}`;
@@ -529,7 +544,15 @@ function resultView() {
       <ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul>
       <p class="small mute">Diese Sätze kommen später in deine Wiederholung.</p>
     </div>` : '';
-  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : d.kind === 'test' || d.kind === 'review' ? 'Zum Start' : 'Zur Karte'}</button>`;
+  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : ['test', 'review', 'frei'].includes(d.kind) ? 'Zum Start' : 'Zur Karte'}</button>`;
+
+  if (d.kind === 'frei') return `
+    <div class="bar"><span></span></div>
+    <h1>Training beendet.</h1>
+    <p class="mute">${r.right} von ${r.total} beim ersten Versuch richtig${r.total ? ` (${Math.round(100 * r.share)} %)` : ''}.</p>
+    ${wrongList}
+    <button class="btn ghost" data-action="drillAgain">Weiter trainieren</button>
+    ${back}`;
 
   if (d.kind === 'review') {
     const st = C.deckStats(state.cards, today());
@@ -900,7 +923,17 @@ const actions = {
     const n = G.nextStep(state.progress);
     if (n && D.hasContent(n.wi)) startDrill(n.type, n.wi, n.li ?? null, drill.fromRound);
   },
+  freiStop() {
+    clearTimeout(autoNext);
+    // Only answered items count; the open question is dropped.
+    const run = drill.run;
+    const answered = Object.keys(run.first).map(Number);
+    drill.run = { ...run, items: answered.map(i => run.items[i]), first: Object.fromEntries(answered.map((i, k) => [k, run.first[i]])) };
+    finishDrill();
+  },
+  freeGrammar() { startDrill('frei', null, null, false); },
   drillQuit() {
+    if (drill.kind === 'frei' && drill.view === 'q') return actions.freiStop();
     if (drill.view === 'q' && !confirm('Aufhören? Dieser Durchgang wird nicht gewertet.')) return;
     leaveDrill();
   },
