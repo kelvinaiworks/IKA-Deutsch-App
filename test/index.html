@@ -189,7 +189,8 @@ $('srBtn').onclick = () => {
       status('Fehler: ' + e.error);
       R.speechError = e.error;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-        $('srOut').textContent = 'Kein Zugriff. Prüfe: Einstellungen > Allgemein > Tastatur > Diktierfunktion AN, und Einstellungen > Safari > Mikrofon erlauben.';
+        // Web pages cannot open iOS Settings directly, so give short numbered steps instead.
+        $('srOut').innerHTML = '<b>Einmal einrichten, dann geht es:</b>\n1. iPhone-App <b>Einstellungen</b> öffnen\n2. <b>Allgemein</b> → <b>Tastatur</b>\n3. Nach unten scrollen: <b>Diktierfunktion aktivieren</b> einschalten\n4. Hierher zurück, Seite neu laden, Start tippen\n\nGeht es dann immer noch nicht: Einstellungen → <b>Safari</b> → <b>Mikrofon</b> → Erlauben.';
         stopSR();
       }
     };
