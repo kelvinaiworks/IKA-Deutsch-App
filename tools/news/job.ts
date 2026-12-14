@@ -4,7 +4,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.20.0";
 import { z } from "npm:zod@4.6.7";
 import { zodOutputFormat } from "npm:@anthropic-ai/sdk@1.20.0/helpers/zod";
 import {
-  NICHES, MIN_ARTICLE, parseFeed, candidates, interleave, decodeBytes, MARKETING_TOPIC, articleText, words, fleschDE, checkText, mergeArchive,
+  NICHES, MIN_ARTICLE, parseFeed, candidates, interleave, decodeBytes, MARKETING_TOPIC, nichesForDay, nextTopic, USED_LINKS, articleText, words, fleschDE, checkText, mergeArchive,
 } from "./lib.js";
 
 const OUT = new URL("../../news/texte.json", import.meta.url);
@@ -28,8 +28,15 @@ So schreibst du:
 - Eigene Worte, keine Sätze aus der Quelle übernehmen. Es ist eine Zusammenfassung, keine Kopie.
 - 170 bis 230 Wörter, 3 oder 4 Absätze, getrennt durch eine Leerzeile.
 - Sachlich und klar, wie ein guter Wirtschaftsjournalist. Ganze Sätze, keine Aufzählungen.
+Bei News:
 - Nur Fakten aus dem gelieferten Material. Fehlt ein Detail, lass es weg, statt es zu ergänzen.
 - Nenne im ersten Absatz, worum es geht und warum es für die Branche zählt.
+
+Bei Wissensthemen (Psychologie, Philosophie, Gesetz des Tages):
+- Nur gut belegtes Wissen. Namen und Jahreszahlen zur Herkunft nur, wenn du dir sicher bist.
+- Ist etwas umstritten oder schlecht belegt, sag das in einem Satz.
+- Erst erklären, was es bedeutet, dann 1 oder 2 Beispiele aus Marketing, Business oder Alltag. Wenn es passt, eines davon zum Reden vor Kunden oder Publikum.
+- Zum Schluss ein Satz, wo die Idee an ihre Grenzen kommt.
 
 Dazu:
 - 3 Verständnisfragen mit je 4 Antworten, genau eine richtig. Sie prüfen den Inhalt, nicht Wortwahl. Die falschen Antworten sind plausibel. "richtig" ist der Index (0 bis 3) der richtigen Antwort, verteile ihn über die Fragen.
@@ -43,7 +50,7 @@ async function get(url: string) {
 
 async function pickStory(niche: keyof typeof NICHES, used: string[]) {
   const items: any[] = [];
-  for (const f of NICHES[niche].feeds) {
+  for (const f of (NICHES[niche] as any).feeds) {
     try {
       const found = parseFeed(await get(f.url), f.medium);
       items.push(...(("topic" in f && f.topic) ? found.filter((i: any) => MARKETING_TOPIC.test(i.title + " " + i.teaser)) : found));
@@ -62,14 +69,16 @@ async function pickStory(niche: keyof typeof NICHES, used: string[]) {
   return { ...list[0], article: "" };
 }
 
-async function writeText(client: Anthropic, niche: keyof typeof NICHES, story: Awaited<ReturnType<typeof pickStory>>) {
-  const material = `Nische: ${NICHES[niche].name}
+function newsMaterial(niche: keyof typeof NICHES, story: Awaited<ReturnType<typeof pickStory>>) {
+  return `Nische: ${NICHES[niche].name}
 Quelle: ${story.medium}
 Schlagzeile: ${story.title}
 Anrisstext: ${story.teaser}
 
 ${story.article ? `Artikeltext:\n${story.article}` : "Kein Artikeltext verfügbar. Schreib nur, was Schlagzeile und Anrisstext hergeben, und bleib dabei allgemein."}`;
+}
 
+async function writeText(client: Anthropic, niche: string, material: string) {
   for (let attempt = 1; attempt <= 2; attempt++) {
     const response = await client.messages.parse({
       model: "claude-opus-5-5",
@@ -91,22 +100,40 @@ ${story.article ? `Artikeltext:\n${story.article}` : "Kein Artikeltext verfügba
 
 const client = new Anthropic();
 let archive: any[] = [];
-try { archive = JSON.parse(await Deno.readTextFile(OUT)).texte || []; } catch (_) { /* first run */ }
-const used = archive.map(t => t.quelle?.url).filter(Boolean);
+// "benutzt" outlives the capped archive, so links and topics don't repeat too soon.
+let benutzt: { links: string[]; themen: Record<string, string[]> } = { links: [], themen: {} };
+try {
+  const old = JSON.parse(await Deno.readTextFile(OUT));
+  archive = old.texte || [];
+  benutzt = { links: [], themen: {}, ...old.benutzt };
+} catch (_) { /* first run */ }
+// NICHEN=ki,gesetze overrides today's rotation (manual runs).
+const todays = (Deno.env.get("NICHEN")?.split(",").filter(n => n in NICHES) || nichesForDay(today)) as (keyof typeof NICHES)[];
 
 const fresh = [];
-for (const niche of Object.keys(NICHES) as (keyof typeof NICHES)[]) {
+for (const niche of todays) {
+  const cfg: any = NICHES[niche];
   try {
-    const story = await pickStory(niche, used);
-    const t = await writeText(client, niche, story);
+    let material: string, quelle: Record<string, unknown>, markUsed: () => void;
+    if (cfg.topics) {
+      const topic = nextTopic(cfg.topics, benutzt.themen[niche] || []);
+      material = `Nische: ${cfg.name} (Wissensthema)\nThema: ${topic.thema}\nWorum es geht: ${topic.hinweis}`;
+      quelle = { medium: "Wissen", titel: topic.thema, url: null };
+      markUsed = () => { benutzt.themen[niche] = [...(benutzt.themen[niche] || []), topic.thema]; };
+    } else {
+      const story = await pickStory(niche, benutzt.links);
+      material = newsMaterial(niche, story);
+      quelle = { medium: story.medium, titel: story.title, url: story.link, volltext: !!story.article };
+      markUsed = () => { benutzt.links = [...benutzt.links, story.link].slice(-USED_LINKS); };
+    }
+    const t = await writeText(client, niche, material);
     fresh.push({
       id: `${today}-${niche}`, datum: today, nische: niche,
       titel: t.titel, text: t.text.trim(),
       woerter: words(t.text).length, schwierigkeit: fleschDE(t.text),
-      fragen: t.fragen, begriffe: t.begriffe,
-      quelle: { medium: story.medium, titel: story.title, url: story.link, volltext: !!story.article },
+      fragen: t.fragen, begriffe: t.begriffe, quelle,
     });
-    used.push(story.link);
+    markUsed();
   } catch (e) {
     // One niche failing must not block the other; the app falls back to older unread texts.
     console.error(`${niche} fehlgeschlagen: ${(e as Error).message}`);
@@ -115,5 +142,5 @@ for (const niche of Object.keys(NICHES) as (keyof typeof NICHES)[]) {
 
 if (!fresh.length) { console.error("Kein neuer Text heute."); Deno.exit(1); }
 await Deno.mkdir(new URL(".", OUT), { recursive: true });
-await Deno.writeTextFile(OUT, JSON.stringify({ aktualisiert: new Date().toISOString(), texte: mergeArchive(archive, fresh) }, null, 1) + "\n");
+await Deno.writeTextFile(OUT, JSON.stringify({ aktualisiert: new Date().toISOString(), benutzt, texte: mergeArchive(archive, fresh) }, null, 1) + "\n");
 console.log(`Fertig: ${fresh.map(t => `${t.nische} (${t.woerter} Wörter, Lesbarkeit ${t.schwierigkeit})`).join(", ")}`);

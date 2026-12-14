@@ -1,5 +1,6 @@
 import { assertEquals, assert } from 'jsr:@std/assert@1';
-import { parseFeed, candidates, interleave, decodeBytes, MARKETING_TOPIC, articleText, syllables, fleschDE, checkText, mergeArchive, decode } from '../tools/news/lib.js';
+import { GESETZE, PSYCHOLOGIE, PHILOSOPHIE } from '../tools/news/themen.js';
+import { NICHES, ROTATION, nichesForDay, nextTopic, parseFeed, candidates, interleave, decodeBytes, MARKETING_TOPIC, articleText, syllables, fleschDE, checkText, mergeArchive, decode } from '../tools/news/lib.js';
 
 const RSS = `<rss><channel><item><title><![CDATA[KI &amp; Marken]]></title><link>https://a.de/1</link>
 <description>&lt;p&gt;Ein Anriss&lt;/p&gt;</description><pubDate>Mon, 14 Dec 2026 06:00:00 +0100</pubDate></item></channel></rss>`;
@@ -69,4 +70,21 @@ Deno.test('skips ads, decodes latin1', () => {
   assert(decodeBytes(bytes).endsWith('prüfen'));
   assert(MARKETING_TOPIC.test('TikTok stellt Wachstumsmarken vor'));
   assert(!MARKETING_TOPIC.test('Warum mir dieses E-Motorrad fehlen wird'));
+});
+
+Deno.test('two niches a day, every niche within 3 days', () => {
+  const days = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19'].map(d => nichesForDay(d));
+  for (const d of days) assertEquals(new Set(d).size, 2);
+  const seen = new Set(days.slice(0, 3).flat());
+  for (const n of ROTATION) assert(seen.has(n), n);
+  for (const n of ROTATION) assert(n in NICHES, n);
+});
+
+Deno.test('next topic: unused first, then the oldest', () => {
+  const t = [{ thema: 'A' }, { thema: 'B' }, { thema: 'C' }];
+  assertEquals(nextTopic(t, []).thema, 'A');
+  assertEquals(nextTopic(t, ['A', 'C']).thema, 'B');
+  assertEquals(nextTopic(t, ['A', 'B', 'C', 'A']).thema, 'B');
+  assertEquals(GESETZE.length, 14);
+  assert(PSYCHOLOGIE.length >= 20 && PHILOSOPHIE.length >= 20);
 });

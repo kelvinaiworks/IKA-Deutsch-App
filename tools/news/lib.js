@@ -1,4 +1,5 @@
 // Pure helpers for the daily news job (tested in tests/news.test.js).
+import { GESETZE, PSYCHOLOGIE, PHILOSOPHIE } from './themen.js';
 
 export const NICHES = {
   marketing: {
@@ -17,7 +18,29 @@ export const NICHES = {
       { medium: 'Golem', url: 'https://www.golem.de/rss.php?feed=RSS2.0' },
     ],
   },
+  // Evergreen niches: no news, Claude writes about the next topic of the list.
+  psychologie: { name: 'Psychologie', topics: PSYCHOLOGIE },
+  philosophie: { name: 'Philosophie', topics: PHILOSOPHIE },
+  gesetze: { name: 'Gesetz des Tages', topics: GESETZE },
 };
+
+// Two texts a day, niches take turns: each one comes every 2 to 3 days.
+export const ROTATION = ['marketing', 'psychologie', 'ki', 'gesetze', 'philosophie'];
+export const PER_DAY = 2;
+
+export function nichesForDay(dateStr, rotation = ROTATION, perDay = PER_DAY) {
+  const day = Math.floor(Date.parse(dateStr + 'T12:00:00Z') / 86400000);
+  return Array.from({ length: perDay }, (_, i) => rotation[(day * perDay + i) % rotation.length]);
+}
+
+// First topic never used; once all are used, the one used longest ago. usedList is oldest first.
+export function nextTopic(topics, usedList = []) {
+  const fresh = topics.find(t => !usedList.includes(t.thema));
+  if (fresh) return fresh;
+  const last = t => usedList.lastIndexOf(t.thema);
+  return topics.reduce((a, b) => (last(b) < last(a) ? b : a));
+}
+export const USED_LINKS = 400;
 
 // General tech feeds only count for marketing when the headline is about marketing.
 export const MARKETING_TOPIC = /marke|marketing|werb|kampagne|agentur|influencer|creator|social|tiktok|instagram|linkedin|youtube|reichweite|e-?commerce|onlineshop|handel|kunde|brand|seo|newsletter|content/i;
