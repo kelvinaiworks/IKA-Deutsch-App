@@ -135,7 +135,7 @@ p { margin: 6px 0; }
 
 /* Game: streak, rank, XP */
 .status { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
-.big { font-size: 40px; font-weight: 900; line-height: 1; margin: 0 6px 0 4px; }
+.big { font-size: 40px; font-weight: 900; line-height: 1; margin: 0 6px 0 4px; white-space: nowrap; }
 .flame { font-size: 30px; filter: grayscale(1) opacity(.55); }
 .flame.lit { filter: none; }
 .rank { display: block; font-size: 22px; font-weight: 800; }
