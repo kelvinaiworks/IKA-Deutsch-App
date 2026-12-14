@@ -64,6 +64,21 @@
     <p class="hint" style="margin-top:10px">Erwartet: 3 Laute, 3 Füllwörter. Steht bei Laute 0, filtert Apple die "ähm" heraus.</p>
   </div>
 
+  <div class="card" style="border:2px solid var(--acc)">
+    <h2>1b. Diktier-Test (neu)</h2>
+    <p class="hint">Tippe ins Feld, dann auf das <b>Mikrofon unten rechts auf der Tastatur</b>. Sag den Satz von oben mit den "ähm". Danach auf "Auswerten".</p>
+    <textarea id="dictIn" rows="4" style="width:100%;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px" placeholder="Hier tippen, dann Tastatur-Mikrofon..."></textarea>
+    <button id="dictBtn">Auswerten</button>
+    <button id="dictClr" class="sec">Leeren</button>
+    <div id="dictOut" class="out"></div>
+    <div class="grid">
+      <div class="stat"><b id="dUh">0</b><span>Laute (äh, ähm, hm)</span></div>
+      <div class="stat"><b id="dFill">0</b><span>Füllwörter</span></div>
+      <div class="stat"><b id="dWords">0</b><span>Wörter</span></div>
+      <div class="stat"><b id="dWpm">0</b><span>Wörter pro Minute (grob)</span></div>
+    </div>
+  </div>
+
   <div class="card">
     <h2>2. Aufnahme + Pausen (Plan B)</h2>
     <p class="hint">Sprich 15 Sekunden frei, z.B. "Stell dich vor". Mach absichtlich 2 lange Pausen. Die App misst Sprechzeit und Pausen direkt am Ton, ohne Spracherkennung.</p>
@@ -204,6 +219,24 @@ $('srBtn').onclick = () => {
     rec.start();
   };
   try { startOnce(); status('starte...'); } catch (err) { status('Start fehlgeschlagen: ' + err.message); }
+};
+
+/* ---------- 1b. Keyboard dictation ---------- */
+// Fallback when the Web Speech service is blocked: iOS keyboard dictation types into the field.
+// Speaking time is estimated from the first to the last text change.
+let dFirst = 0, dLast = 0;
+$('dictIn').addEventListener('input', () => { const t = Date.now(); if (!dFirst) dFirst = t; dLast = t; });
+$('dictClr').onclick = () => { $('dictIn').value = ''; dFirst = dLast = 0; $('dictOut').textContent = ''; };
+$('dictBtn').onclick = () => {
+  const text = $('dictIn').value;
+  const a = analyse(text);
+  $('dictOut').innerHTML = a.html || '(leer)';
+  $('dUh').textContent = a.uh; $('dFill').textContent = a.fill; $('dWords').textContent = a.words;
+  const min = (dLast - dFirst) / 60000;
+  const wpm = min > 0.03 ? Math.round(a.words / min) : 0;
+  $('dWpm').textContent = wpm || '?';
+  R.diktat = { text: text.trim(), words: a.words, laute: a.uh, fuellwoerter: a.fill, wpm_grob: wpm };
+  summary();
 };
 
 /* ---------- 2. Recording + pause detection ---------- */
