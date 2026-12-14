@@ -3,6 +3,7 @@ import * as S from './store.js';
 import * as G from './game.js';
 import { VERSION } from './version.js';
 import * as Y from './sync.js';
+import * as D from './drill.js';
 
 const $app = document.getElementById('app');
 let state = S.load();
@@ -14,6 +15,8 @@ let reloadWhenHome = false;
 let persisted = null; // answer of navigator.storage.persist(), shown in settings
 let sync = Y.loadSync();
 let syncing = false;
+let drill = null;      // the level, boss or test being played (not stored: closing the app restarts it)
+let autoNext = null;   // timer that moves on after a right answer
 
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const today = () => localDate();
@@ -77,13 +80,14 @@ async function keepAwake(on) {
 function show(name) {
   screen = name;
   clearInterval(tick);
+  clearTimeout(autoNext);
   if (name === 'home' && reloadWhenHome) { location.reload(); return; }
   render();
   window.scrollTo(0, 0);
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
@@ -107,6 +111,12 @@ function home() {
     : `<button class="btn" data-go="zeit">Runde starten</button>`}
 
     ${statusCard()}
+    ${state.progress.placement ? '' : `
+      <div class="card">
+        <h2>Einstufungstest</h2>
+        <p class="small mute">21 Aufgaben zu Artikeln, Fällen und Satzbau, ca. 5 Minuten. Danach weißt du, wo du stehst. Schaffst du 6 von 7 in einer Welt, öffnet sich die nächste sofort.</p>
+        <button class="btn lemon-btn" data-action="placement">Test starten</button>
+      </div>`}
     ${mapCard()}
     <p class="small mute" style="text-align:center">${all.days} Tage geübt · ${all.rounds} ${all.rounds === 1 ? 'Runde' : 'Runden'} · ${Math.round(all.seconds / 60)} Minuten</p>
 
@@ -165,6 +175,7 @@ function karte() {
       <section class="card world ${open ? '' : 'locked'}">
         <div class="whead"><span class="wnum">${wi + 1}</span>
           <div><h2>${w.name}</h2>${w.focus ? '<span class="tag">deine Schwachstelle</span>' : ''}</div></div>
+        ${open && !D.hasContent(wi) ? '<p class="small mute">Übungen für diese Welt kommen in Task 10.</p>' : ''}
         ${open ? `<ol class="nodes">
           ${w.levels.map((t, li) => {
             const st = G.levelState(p, wi, li);
@@ -175,8 +186,8 @@ function karte() {
           }).join('')}
           <li class="node boss ${boss}"><button data-level="${wi}:boss">
             <span class="dotn">${boss === 'done' ? '👑' : '⚔️'}</span>
-            <span class="ntitle">Boss: gemischter Test + Sprech-Aufgabe</span></button></li>
-        </ol>` : `<p class="small mute">🔒 Öffnet sich, wenn du den Boss von Welt ${wi} besiegst. Mit dem Einstufungstest kannst du später Welten direkt freischalten.</p>`}
+            <span class="ntitle">Boss: ${D.BOSS_SIZE} gemischte Aufgaben</span></button></li>
+        </ol>` : `<p class="small mute">🔒 Öffnet sich, wenn du den Boss von Welt ${wi} besiegst. ${p.placement ? '' : 'Oder schalte sie mit dem Einstufungstest direkt frei.'}</p>`}
       </section>`;
     }).join('')}`;
 }
@@ -218,8 +229,7 @@ function runde() {
       </svg>
       <div class="t"><span id="clock">${mmss(b.minutes * 60)}</span><small id="clockLabel">übrig</small></div>
     </div>
-    ${b.id === 'grammatik' && G.nextStep(state.progress) ? `<div class="card"><span class="mute small">Dein Level</span><h2>${G.nextStep(state.progress).title}</h2></div>` : ''}
-    <div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>
+    ${b.id === 'grammatik' ? grammarCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
       <button class="btn" id="doneBtn" data-action="done">Fertig</button>
@@ -301,6 +311,206 @@ function einstellungen() {
     <p class="small mute" style="text-align:center">Version ${VERSION}</p>`;
 }
 
+/* ---------- exercises: levels, boss, placement test ---------- */
+
+const md = s => s.replace(/\*(.+?)\*/g, '<b>$1</b>');
+const plain = s => s.replace(/\*/g, '');
+
+// The blank, or after answering the right word in it (capital at sentence start).
+function blankHtml(s, opt, cls) {
+  let word = opt.startsWith('-') ? opt.slice(1) : opt;
+  if (s.startsWith('___')) word = word.charAt(0).toUpperCase() + word.slice(1);
+  return md(s).replace('___', `<span class="${cls}">${word}</span>`);
+}
+
+function grammarCard() {
+  const n = G.nextStep(state.progress);
+  if (!n || !D.hasContent(n.wi)) return '<div class="placeholder">Für diese Welt kommen die Übungen in Task 10. Bis dahin läuft hier nur der Timer.</div>';
+  return `
+    <div class="card">
+      <span class="mute small">${n.type === 'boss' ? 'Boss-Kampf' : 'Dein Level'} · ${n.world}</span>
+      <h2>${n.title}</h2>
+      <button class="btn lemon-btn" data-action="playNext">${n.type === 'boss' ? 'Boss starten' : 'Level starten'}</button>
+      <p class="small mute">Die Uhr läuft weiter. Ist der Block um, mach das Level trotzdem fertig.</p>
+    </div>`;
+}
+
+function startDrill(kind, wi, li, fromRound) {
+  const items = kind === 'test' ? D.placementItems() : kind === 'boss' ? D.bossItems(wi) : D.levelItems(wi, li);
+  const info = kind === 'test'
+    ? { title: 'Einstufungstest', world: 'Artikel, Fälle, Satzbau',
+        rule: '21 Aufgaben, gemischt aus den drei Welten. Kein Zeitdruck. Raten ist okay, aber ehrlich bleiben: Dann startest du an der richtigen Stelle.',
+        tip: 'Ab 6 von 7 Punkten in einer Welt öffnet sich die nächste Welt sofort.' }
+    : kind === 'boss'
+      ? { title: `Boss: ${G.WORLDS[wi].name}`, world: G.WORLDS[wi].name,
+          rule: `${D.BOSS_SIZE} gemischte Aufgaben aus allen Leveln dieser Welt. Bestanden ab 80 %. Dann öffnet sich die nächste Welt.`,
+          tip: 'Die Sprech-Aufgabe zum Boss kommt mit der Sprech-Challenge (Task 6).' }
+      : D.levelInfo(wi, li);
+  drill = { kind, wi, li, info, fromRound, view: 'rule', run: D.newRun(items, { retry: kind !== 'test' }), prep: null, ans: null, result: null };
+  show('ueben');
+}
+
+function prepItem() {
+  const it = D.currentItem(drill.run);
+  drill.prep = it.t === 'c' ? { order: D.choiceOrder(it) } : { pool: D.chipOrder(it), picked: [] };
+  drill.ans = null;
+}
+
+function pickOption(i) {
+  if (drill.ans) return;
+  const it = D.currentItem(drill.run);
+  drill.prep.chosen = i;
+  settle(it.o[i] === it.a);
+}
+
+function settle(correct) {
+  if (drill.ans) return;
+  // Keep the answered item: after answer() the run already points at the next one.
+  drill.ans = { correct, item: D.currentItem(drill.run) };
+  drill.run = D.answer(drill.run, correct);
+  render();
+  if (correct) autoNext = setTimeout(nextItem, 1300);
+}
+
+function nextItem() {
+  clearTimeout(autoNext);
+  if (!drill || !drill.ans) return;
+  if (D.isOver(drill.run)) return finishDrill();
+  prepItem();
+  render();
+}
+
+function finishDrill() {
+  const date = today();
+  const sc = D.score(drill.run);
+  let progress = state.progress, newlyPassed = false, placement = null;
+  if (drill.kind === 'test') {
+    placement = D.placementResult(drill.run);
+    progress = D.applyPlacement(progress, placement, date);
+    progress = D.recordMistakes(progress, drill.run);
+  } else {
+    const r = drill.kind === 'boss'
+      ? D.recordBoss(progress, drill.wi, drill.run, date)
+      : D.recordLevel(progress, drill.wi, drill.li, drill.run, date);
+    progress = r.progress; newlyPassed = r.newlyPassed;
+  }
+  const xpBefore = G.totalXp(state);
+  commit({ ...state, progress });
+  drill.result = { ...sc, newlyPassed, placement, xp: G.totalXp(state) - xpBefore, wrong: D.mistakes(drill.run) };
+  drill.view = 'result';
+  render();
+  window.scrollTo(0, 0);
+  autoSync();
+}
+
+function leaveDrill() {
+  const back = drill.fromRound && state.current ? 'runde' : drill.kind === 'test' ? 'home' : 'karte';
+  drill = null;
+  show(back);
+}
+
+function solution(it) {
+  if (it.t === 'o') return D.orderSentence(it);
+  return it.s.includes('___') ? plain(D.fill(it.s, it.a)) : `${plain(it.s)} <b>${it.a}</b>`;
+}
+
+function ueben() {
+  const d = drill;
+  const backLabel = d.fromRound && state.current ? '‹ Runde' : d.kind === 'test' ? '‹ Start' : '‹ Karte';
+  if (d.view === 'rule') return `
+    <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${d.info.world}</span></div>
+    <h1>${d.info.title}</h1>
+    <div class="card"><p>${d.info.rule}</p></div>
+    <div class="card tipcard"><span class="small"><b>${d.kind === 'level' ? 'Eselsbrücke' : 'Gut zu wissen'}</b></span><p>${d.info.tip}</p></div>
+    <button class="btn" data-action="drillGo">Los geht's (${d.run.items.length} Aufgaben)</button>
+    ${d.fromRound ? '' : '<p class="small mute" style="text-align:center">Außerhalb einer Runde gibt es Level-XP, aber keine Minuten für die Streak.</p>'}`;
+
+  if (d.view === 'result') return resultView();
+
+  const run = d.run, a = d.ans, it = a ? a.item : D.currentItem(run);
+  const pos = Math.min(run.pos + (a ? 0 : 1), run.queue.length);
+  const again = run.pos >= run.items.length && !a;
+  let body;
+  if (it.t === 'c') {
+    const hasBlank = it.s.includes('___');
+    const sentence = !hasBlank ? md(it.s)
+      : a ? blankHtml(it.s, it.a, 'hl ok')
+      : md(it.s).replace('___', '<span class="blank">___</span>');
+    body = `
+      <p class="qs">${sentence}</p>
+      <div class="opts ${it.o.every(o => o.length <= 12) ? 'short' : ''}">
+        ${d.prep.order.map(i => {
+          const cls = !a ? '' : it.o[i] === it.a ? 'right' : i === d.prep.chosen ? 'wrong' : 'dim';
+          return `<button class="opt ${cls}" data-pick="${i}" ${a ? 'disabled' : ''}>${it.o[i]}</button>`;
+        }).join('')}
+      </div>`;
+  } else {
+    const p = d.prep;
+    body = `
+      <p class="mute small">Tipp die Teile in die richtige Reihenfolge.</p>
+      <div class="built ${a ? (a.correct ? 'good' : 'bad') : ''}">
+        <span class="chip fixed">${it.start}</span>
+        ${p.picked.map((ci, k) => `<button class="chip" ${a ? 'disabled' : `data-unpick="${k}"`}>${it.w[ci]}</button>`).join('')}
+        ${!a && p.picked.length < it.w.length ? '<span class="chip ghostchip">…</span>' : ''}
+      </div>
+      ${a ? '' : `
+      <div class="pool">${p.pool.map(ci => p.picked.includes(ci) ? '' : `<button class="chip" data-chip="${ci}">${it.w[ci]}</button>`).join('')}</div>
+      <button class="btn" data-action="check" ${p.picked.length < it.w.length ? 'disabled' : ''}>Prüfen</button>`}`;
+  }
+  const feedback = !a ? '' : `
+    <div class="fb ${a.correct ? 'ok' : 'bad'}">
+      <b>${a.correct ? 'Richtig!' : 'Nicht ganz.'}</b>
+      ${!a.correct && (it.t === 'o' || !it.s.includes('___')) ? `<p>Richtig: ${solution(it)}</p>` : ''}
+      <p class="small">${it.e}</p>
+    </div>
+    <button class="btn ${a.correct ? 'ghost' : ''}" data-action="next">Weiter</button>`;
+  return `
+    <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${pos} / ${run.queue.length}</span></div>
+    <div class="qbar"><i style="width:${Math.round(100 * run.pos / run.queue.length)}%"></i></div>
+    <p class="mute small" style="margin-top:10px">${again ? 'Nochmal, diesmal sitzt es' : d.info.title}</p>
+    ${body}
+    ${feedback}`;
+}
+
+function resultView() {
+  const d = drill, r = d.result;
+  const need = Math.ceil(r.total * D.PASS);
+  const n = G.nextStep(state.progress);
+  const wrongList = r.wrong.length ? `
+    <div class="card">
+      <h2>Das übst du nochmal</h2>
+      <ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul>
+      <p class="small mute">Diese Sätze kommen später in deine Wiederholung.</p>
+    </div>` : '';
+  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : d.kind === 'test' ? 'Zum Start' : 'Zur Karte'}</button>`;
+
+  if (d.kind === 'test') return `
+    <div class="bar"><span></span></div>
+    <h1>Dein Ergebnis</h1>
+    <p class="mute">${r.right} von ${r.total} richtig.</p>
+    <div class="card">
+      ${r.placement.map(p => `
+        <div class="presult"><span><b>${p.name}</b><br><span class="small mute">${p.known ? 'Sitzt. Nächste Welt ist offen.' : p.weak.length ? `Üben: ${p.weak.join(', ')}` : ''}</span></span>
+          <b class="${p.known ? 'ok' : ''}">${p.right}/${p.total}</b></div>
+        <div class="qbar"><i style="width:${Math.round(100 * p.right / p.total)}%"></i></div>`).join('')}
+    </div>
+    <p class="small mute">Alle Level bleiben spielbar, auch in freigeschalteten Welten. Dein nächster Schritt: <b>${n ? n.title : 'alles geschafft'}</b>.</p>
+    ${wrongList}
+    ${back}`;
+
+  const passed = r.passed;
+  return `
+    <div class="bar"><span></span></div>
+    <h1>${passed ? (d.kind === 'boss' ? 'Boss besiegt!' : 'Level geschafft!') : 'Noch nicht ganz.'}</h1>
+    <p class="mute">${r.right} von ${r.total} beim ersten Versuch richtig.${passed ? '' : ` Du brauchst ${need}.`}</p>
+    ${r.xp ? `<div class="card deep"><b class="big lemon">+${r.xp} XP</b>${d.kind === 'boss' && n ? `<p class="small">Neue Welt offen: ${n.world}</p>` : ''}</div>` : ''}
+    ${passed && !r.newlyPassed ? '<p class="small mute">Schon vorher geschafft, die XP gab es beim ersten Mal.</p>' : ''}
+    ${wrongList}
+    ${passed && n && D.hasContent(n.wi) ? `<button class="btn" data-action="drillNext">Weiter: ${n.title}</button>` : ''}
+    <button class="btn ${passed ? 'ghost' : ''}" data-action="drillAgain">${passed ? 'Nochmal spielen' : 'Nochmal versuchen'}</button>
+    ${back}`;
+}
+
 /* ---------- running block timer ---------- */
 function startTicker() {
   const update = () => {
@@ -343,16 +553,37 @@ function nextOrEnd() {
 function levelTap(ref) {
   const [wi, li] = ref.split(':');
   const w = G.WORLDS[+wi];
+  if (!D.hasContent(+wi)) { toast(`Übungen für ${w.name} kommen in Task 10.`); return; }
   if (li === 'boss') {
-    const st = G.bossState(state.progress, +wi);
-    toast(st === 'locked' ? 'Erst alle Level dieser Welt schaffen.' : `Boss ${w.name}: kommt mit den Übungen (Task 4).`);
+    if (G.bossState(state.progress, +wi) === 'locked') { toast('Erst alle Level dieser Welt schaffen.'); return; }
+    startDrill('boss', +wi, null, false);
     return;
   }
-  const st = G.levelState(state.progress, +wi, +li);
-  toast(st === 'locked' ? 'Gesperrt: erst das Level davor schaffen.' : `${w.levels[+li]}: Übungen kommen in Task 4.`);
+  if (G.levelState(state.progress, +wi, +li) === 'locked') { toast('Gesperrt: erst das Level davor schaffen.'); return; }
+  startDrill('level', +wi, +li, false);
 }
 
 const actions = {
+  placement() { startDrill('test', null, null, false); },
+  playNext() {
+    const n = G.nextStep(state.progress);
+    if (n) startDrill(n.type, n.wi, n.li ?? null, true);
+  },
+  drillGo() { drill.view = 'q'; prepItem(); render(); window.scrollTo(0, 0); },
+  check() {
+    const it = D.currentItem(drill.run);
+    settle(D.isCorrectOrder(it, drill.prep.picked.map(i => it.w[i])));
+  },
+  next() { nextItem(); },
+  drillAgain() { startDrill(drill.kind, drill.wi, drill.li, drill.fromRound); },
+  drillNext() {
+    const n = G.nextStep(state.progress);
+    if (n && D.hasContent(n.wi)) startDrill(n.type, n.wi, n.li ?? null, drill.fromRound);
+  },
+  drillQuit() {
+    if (drill.view === 'q' && !confirm('Aufhören? Dieser Durchgang wird nicht gewertet.')) return;
+    leaveDrill();
+  },
   start() {
     commit(S.startRound(state, roundPreview(pickedMinutes)));
     keepAwake(true);
@@ -427,10 +658,13 @@ const actions = {
 };
 
 $app.addEventListener('click', e => {
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick]');
   if (!el) return;
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
+  else if (el.dataset.pick) pickOption(+el.dataset.pick);
+  else if (el.dataset.chip) { drill.prep.picked.push(+el.dataset.chip); render(); }
+  else if (el.dataset.unpick) { drill.prep.picked.splice(+el.dataset.unpick, 1); render(); }
   else if (el.dataset.min) { pickedMinutes = Number(el.dataset.min); render(); }
   else actions[el.dataset.action]?.();
 });
