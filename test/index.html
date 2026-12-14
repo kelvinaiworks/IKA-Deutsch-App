@@ -52,6 +52,8 @@
     <p class="hint">Tippe Start und sag diesen Satz, mit den "ähm" absichtlich deutlich:<br>
     <b>"Ähm, ich möchte heute, ähm, kurz erklären, was also unsere Agentur halt macht. Ähm, wir helfen quasi kleinen Firmen."</b><br>Dann Stopp.</p>
     <button id="srBtn">Start</button>
+    <label class="hint" style="display:block"><input type="checkbox" id="srSingle"> Einzel-Modus (falls Start nichts aufnimmt)</label>
+    <div id="srStatus" class="hint">Status: bereit</div>
     <div id="srOut" class="out"></div>
     <div class="grid">
       <div class="stat"><b id="srUh">0</b><span>Laute (äh, ähm, hm)</span></div>
@@ -121,7 +123,13 @@ $('env').innerHTML =
 // Laute = the hesitation sounds we most need to catch. Apple's recogniser may drop them.
 const UH = /^(äh+m*|ähm+|öh+m*|eh+m+|hm+|mh+|äh?m)$/i;
 const FILL = new Set(['also','halt','quasi','sozusagen','irgendwie','eigentlich','genau','einfach','ja','gell','ne']);
-let rec = null, srRunning = false, finalText = '', srStart = 0;
+let rec = null, srRunning = false, finalText = '', srStart = 0, lastInterim = '', restarts = 0;
+const srLog = [];
+function status(msg) {
+  srLog.push(((Date.now() - srStart) / 1000).toFixed(1) + 's ' + msg);
+  $('srStatus').textContent = 'Status: ' + srLog.slice(-4).join(' · ');
+  R.speechLog = srLog.slice(-20);
+}
 
 function analyse(text) {
   const words = text.toLowerCase().replace(/[.,!?;:„“"]/g, ' ').split(/\s+/).filter(Boolean);
@@ -143,31 +151,58 @@ function showSR(interim = '') {
   $('srWords').textContent = a.words;
   const min = (Date.now() - srStart) / 60000;
   $('srWpm').textContent = min > 0.05 ? Math.round(a.words / min) : 0;
-  R.speech = { text: finalText.trim(), words: a.words, laute: a.uh, fuellwoerter: a.fill, wpm: +$('srWpm').textContent };
+  R.speech = { text: finalText.trim(), words: a.words, laute: a.uh, fuellwoerter: a.fill, wpm: +$('srWpm').textContent, einzelModus: $('srSingle').checked };
+}
+
+// iOS often never marks results as final; keep the last interim text so it is not lost on end.
+function commitInterim() {
+  if (lastInterim) { finalText += lastInterim + ' '; lastInterim = ''; }
+}
+
+function stopSR() {
+  srRunning = false; $('srBtn').textContent = 'Start'; $('srBtn').className = '';
+  try { rec && rec.stop(); } catch (_) {}
 }
 
 $('srBtn').onclick = () => {
   if (!SR) { $('srOut').textContent = 'Spracherkennung gibt es hier nicht.'; R.speech = { error: 'keine API' }; summary(); return; }
-  if (srRunning) { srRunning = false; rec && rec.stop(); $('srBtn').textContent = 'Start'; $('srBtn').className = ''; return; }
-  finalText = ''; srStart = Date.now(); srRunning = true;
+  if (srRunning) { status('Stopp gedrückt'); stopSR(); return; }
+  finalText = ''; lastInterim = ''; restarts = 0; srStart = Date.now(); srRunning = true; srLog.length = 0;
   $('srBtn').textContent = 'Stopp'; $('srBtn').className = 'rec';
+  const single = $('srSingle').checked;
   const startOnce = () => {
     rec = new SR();
-    rec.lang = 'de-DE'; rec.continuous = true; rec.interimResults = true;
+    rec.lang = 'de-DE'; rec.continuous = !single; rec.interimResults = true;
+    rec.onstart = () => status('gestartet');
+    rec.onaudiostart = () => status('Mikro an');
+    rec.onspeechstart = () => status('Sprache erkannt');
     rec.onresult = e => {
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) finalText += e.results[i][0].transcript + ' ';
+        if (e.results[i].isFinal) { finalText += e.results[i][0].transcript + ' '; lastInterim = ''; }
         else interim += e.results[i][0].transcript;
       }
+      if (interim) lastInterim = interim;
       showSR(interim);
     };
-    rec.onerror = e => { R.speechError = e.error; $('srOut').textContent += `\n[Fehler: ${e.error}]`; };
-    // iOS ends sessions on its own after silence; restart while the user still wants to talk.
-    rec.onend = () => { if (srRunning) { try { startOnce(); } catch (_) {} } else { showSR(); summary(); } };
+    rec.onerror = e => {
+      status('Fehler: ' + e.error);
+      R.speechError = e.error;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        $('srOut').textContent = 'Kein Zugriff. Prüfe: Einstellungen > Allgemein > Tastatur > Diktierfunktion AN, und Einstellungen > Safari > Mikrofon erlauben.';
+        stopSR();
+      }
+    };
+    // iOS ends sessions on its own; restart while the user still wants to talk, but not endlessly.
+    rec.onend = () => {
+      status('beendet');
+      commitInterim(); showSR();
+      if (srRunning && restarts < 15) { restarts++; try { startOnce(); } catch (err) { status('Neustart fehlgeschlagen: ' + err.message); } }
+      else { if (srRunning) stopSR(); summary(); }
+    };
     rec.start();
   };
-  try { startOnce(); } catch (err) { $('srOut').textContent = 'Start fehlgeschlagen: ' + err.message; }
+  try { startOnce(); status('starte...'); } catch (err) { status('Start fehlgeschlagen: ' + err.message); }
 };
 
 /* ---------- 2. Recording + pause detection ---------- */
