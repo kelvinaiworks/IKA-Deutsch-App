@@ -4,6 +4,8 @@ import * as G from './game.js';
 import { VERSION } from './version.js';
 import * as Y from './sync.js';
 import * as D from './drill.js';
+import * as C from './cards.js';
+import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 
 const $app = document.getElementById('app');
 let state = S.load();
@@ -15,6 +17,8 @@ let reloadWhenHome = false;
 let persisted = null; // answer of navigator.storage.persist(), shown in settings
 let sync = Y.loadSync();
 let syncing = false;
+let topicId = null;    // open explanation topic
+let topicBack = 'wissen';
 let drill = null;      // the level, boss or test being played (not stored: closing the app restarts it)
 let autoNext = null;   // timer that moves on after a right answer
 
@@ -62,8 +66,8 @@ function toast(msg) {
 }
 
 function roundPreview(minutes) {
-  // No review cards exist until Task 5, so the review block is skipped while the deck is empty.
-  return buildRound(minutes, { dueCards: state.cards.length === 0 ? 0 : null, date: today() });
+  // No due cards: the review block is skipped and its time goes to grammar.
+  return buildRound(minutes, { dueCards: C.dueCount(state.cards, today()), date: today() });
 }
 
 async function keepAwake(on) {
@@ -87,7 +91,7 @@ function show(name) {
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte, ueben };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
@@ -111,6 +115,12 @@ function home() {
     : `<button class="btn" data-go="zeit">Runde starten</button>`}
 
     ${statusCard()}
+    ${!c && C.dueCount(state.cards, today()) ? `
+      <div class="card">
+        <h2>Wiederholung: ${C.dueCount(state.cards, today())} ${C.dueCount(state.cards, today()) === 1 ? 'Karte' : 'Karten'} fällig</h2>
+        <p class="small mute">Kommt auch automatisch in deiner nächsten Runde.</p>
+        <button class="btn ghost" data-action="playReview">Jetzt wiederholen</button>
+      </div>` : ''}
     ${state.progress.placement ? '' : `
       <div class="card">
         <h2>Einstufungstest</h2>
@@ -118,6 +128,11 @@ function home() {
         <button class="btn lemon-btn" data-action="placement">Test starten</button>
       </div>`}
     ${mapCard()}
+    <button class="card cardbtn" data-go="wissen">
+      <h2 style="margin:0">Erklärungen und Eselsbrücken</h2>
+      <span class="small mute">Fälle, Artikel, Satzbau einfach erklärt</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
     <p class="small mute" style="text-align:center">${all.days} Tage geübt · ${all.rounds} ${all.rounds === 1 ? 'Runde' : 'Runden'} · ${Math.round(all.seconds / 60)} Minuten</p>
 
     ${standalone ? '' : `
@@ -194,7 +209,7 @@ function karte() {
 
 function zeit() {
   const r = roundPreview(pickedMinutes);
-  const noCards = state.cards.length === 0;
+  const noCards = C.dueCount(state.cards, today()) === 0;
   return `
     <div class="bar"><button class="icon-btn" data-go="home">‹ Zurück</button><span></span></div>
     <h1>Wie viel Zeit hast du heute?</h1>
@@ -207,7 +222,7 @@ function zeit() {
       <ul class="legend">
         ${r.blocks.map(b => `<li><span class="dot" style="background:var(--b-${b.id})"></span>${b.title}<span class="min">${b.minutes} Min</span></li>`).join('')}
       </ul>
-      ${noCards ? '<p class="small mute">Noch keine Karten zum Wiederholen, die Zeit geht solange in Grammatik.</p>' : ''}
+      ${noCards ? '<p class="small mute">Heute sind keine Karten fällig, die Zeit geht in Grammatik.</p>' : ''}
     </div>
     <button class="btn" data-action="start">Los geht's</button>`;
 }
@@ -229,7 +244,7 @@ function runde() {
       </svg>
       <div class="t"><span id="clock">${mmss(b.minutes * 60)}</span><small id="clockLabel">übrig</small></div>
     </div>
-    ${b.id === 'grammatik' ? grammarCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
+    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
       <button class="btn" id="doneBtn" data-action="done">Fertig</button>
@@ -335,9 +350,27 @@ function grammarCard() {
     </div>`;
 }
 
+function reviewCard() {
+  const st = C.deckStats(state.cards, today());
+  if (!st.due) return `<div class="placeholder">Alles wiederholt für heute. ${st.total} ${st.total === 1 ? 'Karte' : 'Karten'} im Kasten, ${st.mastered} sitzen fest. Tipp auf Fertig.</div>`;
+  return `
+    <div class="card">
+      <span class="mute small">Wiederholung</span>
+      <h2>${st.due} ${st.due === 1 ? 'Karte' : 'Karten'} fällig</h2>
+      <button class="btn lemon-btn" data-action="playReview">Wiederholung starten</button>
+      <p class="small mute">Sätze, die du falsch hattest. Richtig = Karte kommt erst in ein paar Tagen wieder.</p>
+    </div>`;
+}
+
 function startDrill(kind, wi, li, fromRound) {
-  const items = kind === 'test' ? D.placementItems() : kind === 'boss' ? D.bossItems(wi) : D.levelItems(wi, li);
-  const info = kind === 'test'
+  const items = kind === 'test' ? D.placementItems() : kind === 'review' ? C.reviewItems(state.cards, today())
+    : kind === 'boss' ? D.bossItems(wi) : D.levelItems(wi, li);
+  if (!items.length) { toast('Gerade nichts zu üben.'); return; }
+  const info = kind === 'review'
+    ? { title: 'Wiederholung', world: 'gemischt',
+        rule: `${items.length} ${items.length === 1 ? 'Satz' : 'Sätze'} von früher, bunt gemischt. Richtig: Die Karte kommt erst nach 3, 7, 14, dann 30 Tagen wieder. Falsch: morgen nochmal.`,
+        tip: 'Erst selbst überlegen, dann tippen. Genau dieses Abrufen macht das Wissen dauerhaft.' }
+    : kind === 'test'
     ? { title: 'Einstufungstest', world: 'Artikel, Fälle, Satzbau',
         rule: '21 Aufgaben, gemischt aus den drei Welten. Kein Zeitdruck. Raten ist okay, aber ehrlich bleiben: Dann startest du an der richtigen Stelle.',
         tip: 'Ab 6 von 7 Punkten in einer Welt öffnet sich die nächste Welt sofort.' }
@@ -384,7 +417,10 @@ function finishDrill() {
   const date = today();
   const sc = D.score(drill.run);
   let progress = state.progress, newlyPassed = false, placement = null;
-  if (drill.kind === 'test') {
+  let cards = state.cards;
+  if (drill.kind === 'review') {
+    drill.run.items.forEach((it, i) => { cards = C.grade(cards, it.id, !!drill.run.first[i], date); });
+  } else if (drill.kind === 'test') {
     placement = D.placementResult(drill.run);
     progress = D.applyPlacement(progress, placement, date);
     progress = D.recordMistakes(progress, drill.run);
@@ -393,9 +429,14 @@ function finishDrill() {
       ? D.recordBoss(progress, drill.wi, drill.run, date)
       : D.recordLevel(progress, drill.wi, drill.li, drill.run, date);
     progress = r.progress; newlyPassed = r.newlyPassed;
+    if (drill.kind === 'level' && sc.passed) {
+      const rightIds = drill.run.items.filter((_, i) => drill.run.first[i]).map(it => it.id);
+      cards = C.addKeepers(cards, rightIds, date);
+    }
   }
+  cards = C.syncFromMistakes(cards, progress.mistakes, date);
   const xpBefore = G.totalXp(state);
-  commit({ ...state, progress });
+  commit({ ...state, progress, cards });
   drill.result = { ...sc, newlyPassed, placement, xp: G.totalXp(state) - xpBefore, wrong: D.mistakes(drill.run) };
   drill.view = 'result';
   render();
@@ -404,7 +445,7 @@ function finishDrill() {
 }
 
 function leaveDrill() {
-  const back = drill.fromRound && state.current ? 'runde' : drill.kind === 'test' ? 'home' : 'karte';
+  const back = drill.fromRound && state.current ? 'runde' : drill.kind === 'test' || drill.kind === 'review' ? 'home' : 'karte';
   drill = null;
   show(back);
 }
@@ -416,12 +457,13 @@ function solution(it) {
 
 function ueben() {
   const d = drill;
-  const backLabel = d.fromRound && state.current ? '‹ Runde' : d.kind === 'test' ? '‹ Start' : '‹ Karte';
+  const backLabel = d.fromRound && state.current ? '‹ Runde' : d.kind === 'test' || d.kind === 'review' ? '‹ Start' : '‹ Karte';
   if (d.view === 'rule') return `
     <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${d.info.world}</span></div>
     <h1>${d.info.title}</h1>
     <div class="card"><p>${d.info.rule}</p></div>
     <div class="card tipcard"><span class="small"><b>${d.kind === 'level' ? 'Eselsbrücke' : 'Gut zu wissen'}</b></span><p>${d.info.tip}</p></div>
+    ${d.kind === 'level' && topicFor(d.wi, d.li) ? `<button class="linkbtn" data-topic="${topicFor(d.wi, d.li)}">Ausführlich erklärt: ${TOPICS.find(t => t.id === topicFor(d.wi, d.li)).title} ›</button>` : ''}
     <button class="btn" data-action="drillGo">Los geht's (${d.run.items.length} Aufgaben)</button>
     ${d.fromRound ? '' : '<p class="small mute" style="text-align:center">Außerhalb einer Runde gibt es Level-XP, aber keine Minuten für die Streak.</p>'}`;
 
@@ -462,6 +504,7 @@ function ueben() {
       <b>${a.correct ? 'Richtig!' : 'Nicht ganz.'}</b>
       ${!a.correct && (it.t === 'o' || !it.s.includes('___')) ? `<p>Richtig: ${solution(it)}</p>` : ''}
       <p class="small">${it.e}</p>
+      ${!a.correct && itemTopic(it) ? `<button class="linkbtn" data-topic="${itemTopic(it)}">Erklärung ansehen ›</button>` : ''}
     </div>
     <button class="btn ${a.correct ? 'ghost' : ''}" data-action="next">Weiter</button>`;
   return `
@@ -482,7 +525,22 @@ function resultView() {
       <ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul>
       <p class="small mute">Diese Sätze kommen später in deine Wiederholung.</p>
     </div>` : '';
-  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : d.kind === 'test' ? 'Zum Start' : 'Zur Karte'}</button>`;
+  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : d.kind === 'test' || d.kind === 'review' ? 'Zum Start' : 'Zur Karte'}</button>`;
+
+  if (d.kind === 'review') {
+    const st = C.deckStats(state.cards, today());
+    return `
+    <div class="bar"><span></span></div>
+    <h1>${r.right === r.total ? 'Alles gewusst!' : 'Wiederholung geschafft.'}</h1>
+    <p class="mute">${r.right} von ${r.total} beim ersten Versuch gewusst.</p>
+    <div class="card">
+      <h2>Dein Karten-Kasten</h2>
+      <div class="boxes">${st.byBox.map((n, i) => `<div><b>${n}</b><span class="small mute">${['morgen', '3 Tage', '7 Tage', '14 Tage', '30 Tage'][i]}</span></div>`).join('')}</div>
+      <p class="small mute">Je weiter rechts, desto fester sitzt es. Noch heute fällig: ${st.due}.</p>
+    </div>
+    ${r.wrong.length ? `<div class="card"><h2>Morgen nochmal</h2><ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul></div>` : ''}
+    ${back}`;
+  }
 
   if (d.kind === 'test') return `
     <div class="bar"><span></span></div>
@@ -509,6 +567,50 @@ function resultView() {
     ${passed && n && D.hasContent(n.wi) ? `<button class="btn" data-action="drillNext">Weiter: ${n.title}</button>` : ''}
     <button class="btn ${passed ? 'ghost' : ''}" data-action="drillAgain">${passed ? 'Nochmal spielen' : 'Nochmal versuchen'}</button>
     ${back}`;
+}
+
+/* ---------- explanations ---------- */
+
+// Item ids look like "w2-3-7": world, level, number.
+function itemTopic(it) {
+  if (!it.id) return null;
+  const [wid, lv] = it.id.split('-');
+  return LEVEL_TOPIC[wid] ? LEVEL_TOPIC[wid][+lv - 1] : null;
+}
+
+function topicFor(wi, li) {
+  const w = G.WORLDS[wi];
+  return w && LEVEL_TOPIC[w.id] ? LEVEL_TOPIC[w.id][li] : null;
+}
+
+function wissen() {
+  const groups = G.WORLDS.filter(w => TOPICS.some(t => t.world === w.id));
+  return `
+    <div class="bar"><button class="icon-btn" data-go="home">‹ Zurück</button><span></span></div>
+    <h1>Erklärungen</h1>
+    <p class="mute">Wie Deutsch funktioniert, einfach erklärt. Mit Eselsbrücken, die du dir merken kannst.</p>
+    ${groups.map(w => `
+      <h2 style="margin-top:22px">${w.name}</h2>
+      ${TOPICS.filter(t => t.world === w.id).map(t => `
+        <button class="card cardbtn" data-topic="${t.id}" style="margin:8px 0">
+          <b>${t.title}</b><br><span class="small mute">${t.short}</span><span class="chev" aria-hidden="true">›</span>
+        </button>`).join('')}`).join('')}`;
+}
+
+function thema() {
+  const t = TOPICS.find(x => x.id === topicId);
+  const backLabel = { ueben: '‹ Übung', wissen: '‹ Erklärungen' }[topicBack] || '‹ Zurück';
+  return `
+    <div class="bar"><button class="icon-btn" data-action="topicBack">${backLabel}</button><span class="mute small">${G.WORLDS.find(w => w.id === t.world).name}</span></div>
+    <h1>${t.title}</h1>
+    <div class="card explain">${t.what}</div>
+    <div class="card tipcard"><b class="small">Eselsbrücken</b>
+      <ul class="bridges">${t.bridges.map(b => `<li>${b}</li>`).join('')}</ul></div>
+    <div class="card"><b class="small">Beispiele</b>
+      <ul class="bridges">${t.examples.map(x => `<li>${x}</li>`).join('')}</ul></div>
+    ${t.traps ? `<div class="card"><b class="small">Achtung, Falle</b><p>${t.traps}</p></div>` : ''}
+    ${t.src ? `<p class="small mute">Quellen: ${t.src.map(s => `<a href="${s.url}" target="_blank" rel="noopener">${s.name}</a>`).join(' · ')}</p>` : ''}
+    <button class="btn ghost" data-action="topicBack">${backLabel.replace('‹ ', 'Zurück: ')}</button>`;
 }
 
 /* ---------- running block timer ---------- */
@@ -565,6 +667,8 @@ function levelTap(ref) {
 
 const actions = {
   placement() { startDrill('test', null, null, false); },
+  topicBack() { show(topicBack === 'ueben' && !drill ? 'home' : topicBack); },
+  playReview() { startDrill('review', null, null, !!state.current); },
   playNext() {
     const n = G.nextStep(state.progress);
     if (n) startDrill(n.type, n.wi, n.li ?? null, true);
@@ -658,10 +762,11 @@ const actions = {
 };
 
 $app.addEventListener('click', e => {
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic]');
   if (!el) return;
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
+  else if (el.dataset.topic) { if (screen !== 'thema') topicBack = screen; topicId = el.dataset.topic; show('thema'); }
   else if (el.dataset.pick) pickOption(+el.dataset.pick);
   else if (el.dataset.chip) { drill.prep.picked.push(+el.dataset.chip); render(); }
   else if (el.dataset.unpick) { drill.prep.picked.splice(+el.dataset.unpick, 1); render(); }
@@ -686,6 +791,8 @@ $app.addEventListener('change', async e => {
 /* ---------- startup ---------- */
 // A round left open from an earlier day is closed so it counts for that day.
 if (state.current && state.current.date !== today()) commit(S.endRound(state));
+// Mistakes made before Task 5 (or on another device) become cards.
+{ const cards = C.syncFromMistakes(state.cards, state.progress.mistakes, today()); if (cards !== state.cards) commit({ ...state, cards }); }
 
 render();
 autoSync(); // catch up on rounds that could not be sent last time

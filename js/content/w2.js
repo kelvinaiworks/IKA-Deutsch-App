@@ -27,7 +27,7 @@ export default [
     ] },
   { // 2
     rule: 'Im Akkusativ ändert sich nur das Maskulinum: <b>der wird den</b>, <b>ein wird einen</b>. Die, das und der Plural bleiben gleich.',
-    tip: 'Nur der Mann muss sich umziehen: der wird den. Die Frau und das Kind bleiben, wie sie sind.',
+    tip: 'Nur der Mann muss sich umziehen: der wird den. Unsicher? Ersetze durch ihn: Ich frage ihn, also den. ihN = deN.',
     items: [
       c('Ich frage ___ Chef.', ['der', 'den', 'dem'], 'den', 'Wen frage ich? Akkusativ: der wird den.'),
       c('Wir brauchen ___ neuen Plan.', ['ein', 'einen', 'einem'], 'einen', 'der Plan im Akkusativ: ein wird einen.'),
@@ -44,7 +44,7 @@ export default [
     ] },
   { // 3
     rule: 'Dativ: der und das werden <b>dem</b>, die wird <b>der</b>, Plural wird <b>den</b> (und das Wort bekommt -n). Verben wie <b>helfen, danken, gehören, gefallen, antworten, folgen</b> wollen Dativ.',
-    tip: 'Dativ ist der Empfänger: Wem gebe ich etwas? Wem helfe ich?',
+    tip: 'Ersetze das männliche Wort durch ihm: Das gehört ihm, also dem. ihM = deM.',
     items: [
       c('Ich helfe ___ Kollegin.', ['die', 'der', 'den'], 'der', 'helfen will Dativ. die wird der.'),
       c('Das Handy gehört ___ Chef.', ['der', 'den', 'dem'], 'dem', 'gehören will Dativ. der wird dem.'),

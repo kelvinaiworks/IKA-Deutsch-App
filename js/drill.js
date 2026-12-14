@@ -192,3 +192,14 @@ export function applyPlacement(progress, result, date) {
     placement: { date, scores: Object.fromEntries(result.map(r => [WORLDS[r.wi].id, `${r.right}/${r.total}`])) },
   };
 }
+
+/* ---------- lookup for review cards ---------- */
+
+let byId = null;
+export function itemById(id) {
+  if (!byId) {
+    byId = new Map();
+    WORLDS.forEach((w, wi) => { for (const it of worldItems(w.id)) byId.set(it.id, { ...it, wi }); });
+  }
+  return byId.get(id) || null;
+}

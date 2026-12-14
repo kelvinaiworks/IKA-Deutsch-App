@@ -206,3 +206,13 @@ p { margin: 6px 0; }
 .fixlist { margin: 0; padding-left: 18px; }
 .fixlist li { margin: 0 0 10px; }
 .presult { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin-top: 12px; }
+.boxes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center; margin: 8px 0; }
+.boxes div { background: var(--bg); border-radius: 10px; padding: 8px 2px; display: flex; flex-direction: column; }
+.boxes b { font-size: 22px; }
+.gtable { width: 100%; border-collapse: collapse; font-size: 15px; margin: 10px 0; }
+.gtable th, .gtable td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.gtable th { font-size: 13px; color: var(--mute); font-weight: 700; }
+.bridges { margin: 8px 0 0; padding-left: 18px; }
+.bridges li { margin-bottom: 8px; }
+.linkbtn { border: 0; background: transparent; font: inherit; font-size: 15px; font-weight: 700; color: var(--deep); padding: 10px 0; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.explain p:first-child { margin-top: 0; }
