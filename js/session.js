@@ -1,6 +1,9 @@
 // Builds the daily round from the minutes the user picked.
 // Pure functions only (no DOM), so the logic can be tested with Deno.
 
+// Reading aloud (odd days) is not built yet; until then every day is silent reading.
+export const LAUT_READY = false;
+
 export const TIME_OPTIONS = [5, 10, 15, 20, 30];
 
 // Fixed order inside a round: review first (forgetting is the biggest loss), then the rest.
@@ -12,7 +15,8 @@ export const BLOCKS = {
   autoscroll:   { title: 'Auto-Scroll-Training', short: 'Tempo', task: 7, text: 'Text läuft wie ein Teleprompter, etwas schneller als dein Tempo. Laut mitlesen.' },
   buch:         { title: 'Buch-Satzsammler', short: 'Buch', task: 8, text: 'Gute Sätze aus deinem Buch abtippen, sie werden zu Karten.' },
 };
-const ORDER = ['wiederholung', 'grammatik', 'sprechen', 'lesen', 'autoscroll', 'buch'];
+// Reading comes before speaking: the speaking challenge then summarizes the text just read.
+const ORDER = ['wiederholung', 'grammatik', 'lesen', 'sprechen', 'autoscroll', 'buch'];
 
 // Minutes per block for each time option (from PLAN.html, section 2).
 export const TABLE = {
@@ -63,7 +67,7 @@ export function buildRound(minutes, opts = {}) {
   }
 
   // Reading check alternates: even day = silent reading + questions, odd day = reading aloud.
-  const leise = dayIndex(date) % 2 === 0;
+  const leise = !LAUT_READY || dayIndex(date) % 2 === 0;
 
   const blocks = ORDER.filter(id => plan[id] > 0).map(id => {
     const b = { id, minutes: plan[id], ...BLOCKS[id] };
@@ -71,7 +75,7 @@ export function buildRound(minutes, opts = {}) {
       b.variant = leise ? 'leise' : 'laut';
       b.title = leise ? 'Lese-Check: leise lesen' : 'Lese-Check: laut vorlesen';
       b.text = leise
-        ? 'Kurzer Text aus deiner Nische, Stoppuhr, danach 3 Fragen.'
+        ? 'Ein Text aus deinen Themen, Stoppuhr, danach 3 Fragen. Danach fasst du ihn mündlich zusammen.'
         : 'Eine Minute einen neuen Text laut vorlesen. Gezählt werden richtig gelesene Wörter.';
     }
     return b;

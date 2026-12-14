@@ -8,6 +8,8 @@ import * as C from './cards.js';
 import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
+import * as R from './reading.js';
+import { TEXTE, THEMEN } from './content/texte.js';
 
 const $app = document.getElementById('app');
 let state = S.load();
@@ -21,6 +23,7 @@ let sync = Y.loadSync();
 let syncing = false;
 let topicId = null;    // open explanation topic
 let topicBack = 'wissen';
+let lese = null;       // the reading check in progress
 let talk = null;       // the speaking challenge in progress
 let drill = null;      // the level, boss or test being played (not stored: closing the app restarts it)
 let autoNext = null;   // timer that moves on after a right answer
@@ -95,7 +98,7 @@ function show(name) {
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
@@ -132,6 +135,11 @@ function home() {
         <button class="btn lemon-btn" data-action="placement">Test starten</button>
       </div>`}
     ${mapCard()}
+    ${c ? '' : `<button class="card cardbtn" data-action="readStart">
+      <h2 style="margin:0">Lese-Check</h2>
+      <span class="small mute">${R.nextText(TEXTE, readingState().done) ? `Nächster Text: ${R.nextText(TEXTE, readingState().done).titel}` : 'Alle Texte gelesen'}</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>`}
     ${c ? '' : `<button class="card cardbtn" data-action="freeGrammar">
       <h2 style="margin:0">Grammatik-Training</h2>
       <span class="small mute">Nur Aufgaben, ohne Runde, so lange du willst</span>
@@ -253,7 +261,7 @@ function runde() {
       </svg>
       <div class="t"><span id="clock">${mmss(b.minutes * 60)}</span><small id="clockLabel">übrig</small></div>
     </div>
-    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
+    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
       <button class="btn" id="doneBtn" data-action="done">Fertig</button>
@@ -597,16 +605,117 @@ function resultView() {
     ${back}`;
 }
 
+/* ---------- reading check ---------- */
+
+const readingState = () => state.progress.reading || R.emptyReading();
+
+function readCard() {
+  const t = R.nextText(TEXTE, readingState().done);
+  if (!t) return `<div class="placeholder">Alle ${TEXTE.length} Texte gelesen. Sag Claude Bescheid, dann kommt die nächste Ladung.</div>`;
+  return `
+    <div class="card">
+      <span class="mute small">${THEMEN[t.thema]} · ${R.words(t.text).length} Wörter</span>
+      <h2>${t.titel}</h2>
+      <button class="btn lemon-btn" data-action="readStart">Lese-Check starten</button>
+    </div>`;
+}
+
+function startRead(fromRound) {
+  const text = R.nextText(TEXTE, readingState().done);
+  if (!text) { toast('Alle Texte gelesen.'); return; }
+  lese = { fromRound, text, order: text.fragen.map(q => D.shuffle(q.o.map((_, i) => i))), phase: 'intro', startedAt: 0, seconds: 0, answers: [null, null, null], result: null };
+  show('lesen');
+}
+
+function lesen() {
+  const l = lese, t = l.text;
+  const back = `<button class="icon-btn" data-action="readQuit">${l.fromRound && state.current ? '‹ Runde' : '‹ Start'}</button>`;
+  const paras = t.text.split(/\n\s*\n/).map(p => `<p>${p}</p>`).join('');
+
+  if (l.phase === 'intro') return `
+    <div class="bar">${back}<span class="mute small">${THEMEN[t.thema]}</span></div>
+    <h1>Lese-Check</h1>
+    <div class="card"><span class="mute small">${R.words(t.text).length} Wörter</span><h2>${t.titel}</h2></div>
+    <div class="card tipcard"><b class="small">So geht's</b>
+      <ul class="bridges">
+        <li><b>Lies in deinem normalen Tempo,</b> so dass du alles verstehst. Die Zeit läuft ab "Start".</li>
+        <li><b>Danach kommen 3 Fragen.</b> Gezählt wird Tempo mal Trefferquote. Überfliegen bringt also nichts.</li>
+        <li><b>Zum Schluss</b> fasst du den Text in der Sprech-Challenge mündlich zusammen.</li>
+      </ul></div>
+    <button class="btn" data-action="readGo">Start</button>`;
+
+  if (l.phase === 'read') return `
+    <div class="bar">${back}<span class="tag">Lesen</span></div>
+    <h1 class="readtitle">${t.titel}</h1>
+    <div class="readtext">${paras}</div>
+    <button class="btn" data-action="readDone">Fertig gelesen</button>`;
+
+  if (l.phase === 'fragen') return `
+    <div class="bar"><span></span><span class="tag">3 Fragen</span></div>
+    <h1>Was steht im Text?</h1>
+    ${t.fragen.map((q, qi) => `
+      <div class="card">
+        <p><b>${qi + 1}. ${q.f}</b></p>
+        <div class="opts col">${l.order[qi].map(oi => `<button class="opt ${l.answers[qi] === oi ? 'picked' : ''}" data-ans="${qi}-${oi}">${q.o[oi]}</button>`).join('')}</div>
+      </div>`).join('')}
+    <button class="btn" data-action="readCheck" ${l.answers.includes(null) ? 'disabled' : ''}>Auswerten</button>`;
+
+  const r = l.result;
+  const avg = R.avg7(readingState().runs, today());
+  return `
+    <div class="bar"><span></span></div>
+    <h1>${r.right === r.total ? 'Alles verstanden!' : `${r.right} von ${r.total} richtig.`}</h1>
+    <div class="card">
+      <div class="statgrid">
+        <div><b>${r.eff}</b><span>echtes Lesetempo (Wörter/Min × Treffer)</span></div>
+        <div><b>${r.wpm}</b><span>Wörter pro Minute</span></div>
+        <div><b>${r.right}/${r.total}</b><span>Fragen richtig</span></div>
+        <div><b>${avg ?? '–'}</b><span>7-Tage-Schnitt</span></div>
+      </div>
+      <p class="small mute">${r.skim ? `<b>${r.wpm} Wörter pro Minute ist eher Überfliegen als Lesen.</b> Dieser Durchgang zählt nicht für den Schnitt.` : 'Nur dein eigener Verlauf zählt. Einzelne Tage schwanken, darum der 7-Tage-Schnitt.'}</p>
+    </div>
+    ${t.fragen.map((q, qi) => l.answers[qi] === q.a ? '' : `<div class="fb bad"><b>${q.f}</b><p>Richtig: ${q.o[q.a]}</p></div>`).join('')}
+    <div class="card"><h2>Begriffe aus dem Text</h2>
+      <ul class="bridges">${t.begriffe.map(b => `<li><b>${b.wort}:</b> ${b.erkl}</li>`).join('')}</ul></div>
+    <div class="card"><b class="small">Quellen</b>
+      <ul class="small">${t.quellen.map(q => `<li><a href="${q.url}" target="_blank" rel="noopener">${q.name}</a></li>`).join('')}</ul></div>
+    ${l.fromRound && state.current
+      ? '<button class="btn lemon-btn" data-action="readToTalk">Weiter: mündlich zusammenfassen</button>'
+      : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt mündlich zusammenfassen</button><button class="btn ghost" data-action="readQuit">Zum Start</button>'}`;
+}
+
+function finishRead() {
+  const l = lese;
+  const right = l.text.fragen.filter((q, i) => l.answers[i] === q.a).length;
+  const res = R.result(l.text, l.seconds, right, l.text.fragen.length);
+  const run = { id: l.text.id, thema: l.text.thema, date: today(), ...res };
+  commit({ ...state, progress: { ...state.progress, reading: R.recordRead(state.progress.reading, run) } });
+  l.result = res; l.phase = 'result';
+  render(); window.scrollTo(0, 0);
+  autoSync();
+}
+
 /* ---------- speaking challenge ---------- */
 
 // Recording side effects live here; the measuring is in speak.js.
 let audio = null; // { stream, ctx, analyser, timer, mr, chunks, rec, recWanted, restarts, finalText, lastInterim }
 
+const sitName = sit => SITUATIONS[sit] || 'Zusammenfassung';
+
+// After a reading check today, the speaking challenge summarizes that text.
+function todayTalkTopic() {
+  const read = R.readToday(state.progress.reading, TEXTE, today());
+  return read
+    ? { id: `sum-${read.id}`, sit: 'lesen', text: `Fasse den Text "${read.titel}" mit eigenen Worten zusammen.`,
+        tip: 'Worum geht es? Die zwei wichtigsten Punkte. Zum Schluss: Was denkst du darüber?' }
+    : speakTopic(dayIndex(today()));
+}
+
 function talkCard() {
-  const t = speakTopic(dayIndex(today()));
+  const t = todayTalkTopic();
   return `
     <div class="card">
-      <span class="mute small">Heutiges Thema · ${SITUATIONS[t.sit]}</span>
+      <span class="mute small">Heutiges Thema · ${sitName(t.sit)}</span>
       <h2>${t.text}</h2>
       <button class="btn lemon-btn" data-action="talkStart">Sprech-Challenge starten</button>
     </div>`;
@@ -616,7 +725,7 @@ function startTalk(fromRound, bossTopic = null, length = null) {
   const sp = state.progress.speak || P.emptySpeak();
   talk = {
     fromRound, boss: !!bossTopic, skip: 0,
-    topic: bossTopic || speakTopic(dayIndex(today())),
+    topic: bossTopic || todayTalkTopic(),
     length: length || sp.unlocked || P.LENGTHS[0],
     phase: 'intro', ahm: 0, text: '', frames: [], srError: null, audioUrl: null, result: null,
   };
@@ -729,7 +838,7 @@ function sprechen() {
   const sp = state.progress.speak || P.emptySpeak();
 
   if (t.phase === 'intro') return `
-    <div class="bar">${back}<span class="mute small">${t.boss ? 'Boss: Sprech-Teil' : SITUATIONS[t.topic.sit]}</span></div>
+    <div class="bar">${back}<span class="mute small">${t.boss ? 'Boss: Sprech-Teil' : sitName(t.topic.sit)}</span></div>
     <h1>Sprech-Challenge</h1>
     <div class="card"><h2>${t.topic.text}</h2><p class="small mute">Aufbau: ${t.topic.tip}</p>
       ${t.boss ? '' : '<button class="linkbtn" data-action="talkOther">Anderes Thema</button>'}</div>
@@ -901,6 +1010,22 @@ const actions = {
   ahmUndo() { actions.ahm(-1); },
   talkDone() { finishTalk(); },
   talkAgain() { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); },
+  readStart() { startRead(!!state.current); },
+  readGo() { lese.phase = 'read'; lese.startedAt = Date.now(); render(); window.scrollTo(0, 0); },
+  readDone() { lese.seconds = (Date.now() - lese.startedAt) / 1000; lese.phase = 'fragen'; render(); window.scrollTo(0, 0); },
+  readCheck() { if (!lese.answers.includes(null)) finishRead(); },
+  readToTalk() {
+    lese = null;
+    // Close the reading block; the next block is the speaking challenge with the summary topic.
+    if (state.current?.blocks[state.current.index]?.id === 'lesen') { show('runde'); actions.done(); }
+    else show(state.current ? 'runde' : 'home');
+  },
+  readTalkNow() { lese = null; startTalk(false); },
+  readQuit() {
+    if (lese?.phase === 'read' && !confirm('Lesen abbrechen? Der Text kommt später wieder.')) return;
+    const back = lese?.fromRound && state.current ? 'runde' : 'home';
+    lese = null; show(back);
+  },
   talkQuit() {
     if (talk.phase === 'rec' && !confirm('Aufnahme abbrechen?')) return;
     const back = talk.fromRound && state.current ? 'runde' : 'home';
@@ -1011,7 +1136,7 @@ const actions = {
 };
 
 $app.addEventListener('click', e => {
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-len]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-len],[data-ans]');
   if (!el) return;
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
@@ -1021,6 +1146,7 @@ $app.addEventListener('click', e => {
   else if (el.dataset.unpick) { drill.prep.picked.splice(+el.dataset.unpick, 1); render(); }
   else if (el.dataset.min) { pickedMinutes = Number(el.dataset.min); render(); }
   else if (el.dataset.len) { talk.length = Number(el.dataset.len); render(); }
+  else if (el.dataset.ans) { const [q, o] = el.dataset.ans.split('-').map(Number); lese.answers[q] = o; render(); }
   else actions[el.dataset.action]?.();
 });
 

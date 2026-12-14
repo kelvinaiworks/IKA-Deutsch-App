@@ -234,3 +234,8 @@ p { margin: 6px 0; }
 .statgrid b { font-size: 26px; }
 .statgrid span { font-size: 13px; color: var(--mute); }
 .time:disabled { opacity: .45; }
+/* Reading */
+.readtitle { font-size: 26px; }
+.readtext p { font-size: 19px; line-height: 1.6; margin: 0 0 16px; }
+.opt.picked { border-color: var(--green); background: var(--green); color: #fff; }
+.btn:disabled { opacity: .45; }

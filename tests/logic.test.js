@@ -20,8 +20,8 @@ Deno.test('table rows add up to their key', () => {
 
 Deno.test('5 min has no grammar block, review time goes to speaking when no cards', () => {
   const r = buildRound(5, { date: '2026-12-14', dueCards: 0 });
-  assertEquals(r.blocks.map(b => b.id), ['sprechen', 'lesen']);
-  assertEquals(r.blocks[0].minutes, 4);
+  assertEquals(r.blocks.map(b => b.id), ['lesen', 'sprechen']);
+  assertEquals(r.blocks[1].minutes, 4);
 });
 
 Deno.test('15 min without cards gives review time to grammar', () => {
@@ -38,10 +38,12 @@ Deno.test('snapMinutes rounds down and never below 5', () => {
   assertEquals([0, 4, 5, 12, 19, 25, 45].map(snapMinutes), [5, 5, 5, 10, 15, 20, 30]);
 });
 
-Deno.test('reading check alternates by day', () => {
+Deno.test('reading check is silent until reading aloud exists, and comes before speaking', () => {
   const a = buildRound(15, { date: '2026-12-14' }).blocks.find(b => b.id === 'lesen').variant;
   const b = buildRound(15, { date: '2026-12-15' }).blocks.find(b => b.id === 'lesen').variant;
-  assertEquals(a !== b, true);
+  assertEquals([a, b], ['leise', 'leise']);
+  const ids = buildRound(15, { date: '2026-12-14' }).blocks.map(x => x.id);
+  assertEquals(ids.indexOf('lesen') < ids.indexOf('sprechen'), true);
   assertEquals(dayIndex('2026-01-01'), 0);
   assertEquals(dayIndex('2027-01-01'), 365);
 });
