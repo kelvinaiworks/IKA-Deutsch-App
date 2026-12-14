@@ -1,6 +1,6 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 import * as R from '../js/reading.js';
-import { TEXTE, THEMEN } from '../js/content/texte.js';
+import { TEXTE, THEMEN, LANG } from '../js/content/texte.js';
 
 const T = [
   { id: 'a1', thema: 'a', text: 'eins zwei drei vier' }, { id: 'a2', thema: 'a', text: 'x' },
@@ -16,9 +16,23 @@ Deno.test('next text rotates topics and skips read ones', () => {
 });
 
 Deno.test('effective speed punishes skimming', () => {
-  const r = R.result(T[0], 2, 2, 3);
+  const r = R.result(4, 2, 2, 3);
   assertEquals([r.words, r.wpm, r.eff, r.skim], [4, 120, 80, false]);
-  assertEquals(R.result(T[0], 0.1, 3, 3).skim, true);
+  assertEquals(R.result(4, 0.1, 3, 3).skim, true);
+});
+
+Deno.test('the text is cut to fit 7 minutes at your tempo', () => {
+  const sec = n => ({ text: Array(n).fill('wort').join(' '), fragen: [{}] });
+  const long = { abschnitte: [sec(200), sec(200), sec(200), sec(200), sec(200), sec(200), sec(200), sec(200)] };
+  assertEquals(R.pickSections(long, 150), 6);   // 1050 words needed
+  assertEquals(R.pickSections(long, 100), 4);   // 700
+  assertEquals(R.pickSections(long, 400), 8);   // more than there is: all of it
+  assertEquals(R.sections(T[0]).length, 1);
+  const lettered = { abschnitte: ['a', 'b', 'c', 'd'].map(text => ({ text })) };
+  assertEquals(R.chosen(lettered, 2).map(a => a.text), ['a', 'd']);
+  assertEquals(R.chosen(lettered, 9).length, 4);
+  assertEquals(R.tempo([]), R.DEFAULT_WPM);
+  assertEquals(R.tempo([{ wpm: 100 }, { wpm: 900, skim: true }, { wpm: 200 }]), 150);
 });
 
 Deno.test('record and 7-day average', () => {
@@ -48,5 +62,26 @@ Deno.test('every text is complete and sourced', () => {
     assertEquals(t.begriffe.length >= 2, true, t.id);
     assertEquals(t.quellen.length >= 1 && t.quellen.every(q => q.url.startsWith('https://')), true, t.id);
     assertEquals(/—/.test(t.text + t.titel), false, `${t.id}: Gedankenstrich`);
+  }
+});
+
+Deno.test('every long text is complete and sourced', () => {
+  const ids = new Set(TEXTE.map(t => t.id));
+  for (const t of LANG) {
+    assertEquals(ids.has(t.id), false, `doppelte id ${t.id}`); ids.add(t.id);
+    assertEquals(t.thema in THEMEN, true, t.id);
+    assertEquals(t.abschnitte.length >= 6 && t.abschnitte.length <= 12, true, `${t.id}: Abschnitte`);
+    let total = 0;
+    for (const [i, a] of t.abschnitte.entries()) {
+      const n = R.words(a.text).length; total += n;
+      assertEquals(n >= 120 && n <= 300, true, `${t.id} Teil ${i + 1}: ${n} Wörter`);
+      assertEquals(a.fragen.length, 1, `${t.id} Teil ${i + 1}`);
+      for (const f of a.fragen) assertEquals(f.o.length === 4 && f.a >= 0 && f.a < 4, true, `${t.id}: ${f.f}`);
+      assertEquals(/—/.test(a.text), false, `${t.id} Teil ${i + 1}: Gedankenstrich`);
+    }
+    assertEquals(total >= 1500, true, `${t.id}: nur ${total} Wörter`);
+    assertEquals(t.begriffe.length >= 3, true, t.id);
+    assertEquals(t.quellen.length >= 2 && t.quellen.every(q => q.url.startsWith('https://')), true, t.id);
+    assertEquals(/—/.test(t.titel), false, t.id);
   }
 });

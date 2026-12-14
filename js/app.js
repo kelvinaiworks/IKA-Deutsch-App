@@ -9,7 +9,7 @@ import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
 import * as R from './reading.js';
-import { TEXTE, THEMEN } from './content/texte.js';
+import { TEXTE, THEMEN, LANG } from './content/texte.js';
 
 const $app = document.getElementById('app');
 let state = S.load();
@@ -137,7 +137,7 @@ function home() {
     ${mapCard()}
     ${c ? '' : `<button class="card cardbtn" data-action="readStart">
       <h2 style="margin:0">Lese-Check</h2>
-      <span class="small mute">${R.nextText(TEXTE, readingState().done) ? `Nächster Text: ${R.nextText(TEXTE, readingState().done).titel}` : 'Alle Texte gelesen'}</span>
+      <span class="small mute">${nextRead() ? `Nächster Text: ${nextRead().titel}` : 'Alle Texte gelesen'}</span>
       <span class="chev" aria-hidden="true">›</span>
     </button>`}
     ${c ? '' : `<button class="card cardbtn" data-action="freeGrammar">
@@ -608,38 +608,46 @@ function resultView() {
 /* ---------- reading check ---------- */
 
 const readingState = () => state.progress.reading || R.emptyReading();
+// Long 7-minute texts first; the short ones only once every long text is read.
+const nextRead = () => R.nextText(LANG, readingState().done) || R.nextText(TEXTE, readingState().done);
 
 function readCard() {
-  const t = R.nextText(TEXTE, readingState().done);
-  if (!t) return `<div class="placeholder">Alle ${TEXTE.length} Texte gelesen. Sag Claude Bescheid, dann kommt die nächste Ladung.</div>`;
+  const t = nextRead();
+  if (!t) return `<div class="placeholder">Alle Texte gelesen. Sag Claude Bescheid, dann kommt die nächste Ladung.</div>`;
   return `
     <div class="card">
-      <span class="mute small">${THEMEN[t.thema]} · ${R.words(t.text).length} Wörter</span>
+      <span class="mute small">${THEMEN[t.thema]} · etwa ${R.READ_MINUTES} Minuten</span>
       <h2>${t.titel}</h2>
       <button class="btn lemon-btn" data-action="readStart">Lese-Check starten</button>
     </div>`;
 }
 
 function startRead(fromRound) {
-  const text = R.nextText(TEXTE, readingState().done);
+  const text = nextRead();
   if (!text) { toast('Alle Texte gelesen.'); return; }
-  lese = { fromRound, text, order: text.fragen.map(q => D.shuffle(q.o.map((_, i) => i))), phase: 'intro', startedAt: 0, seconds: 0, answers: [null, null, null], result: null };
+  const wpm = R.tempo(readingState().runs);
+  const all = R.sections(text), k = R.pickSections(text, wpm);
+  const secs = R.chosen(text, k), qs = secs.flatMap(a => a.fragen);
+  lese = { fromRound, text, wpm, k, total: all.length, secs, qs, words: secs.reduce((n, a) => n + R.words(a.text).length, 0),
+           order: qs.map(q => D.shuffle(q.o.map((_, i) => i))), phase: 'intro', startedAt: 0, seconds: 0, answers: qs.map(() => null), result: null };
   show('lesen');
 }
 
 function lesen() {
   const l = lese, t = l.text;
   const back = `<button class="icon-btn" data-action="readQuit">${l.fromRound && state.current ? '‹ Runde' : '‹ Start'}</button>`;
-  const paras = t.text.split(/\n\s*\n/).map(p => `<p>${p}</p>`).join('');
+  const paras = l.secs.map(a => a.text.split(/\n\s*\n/).map(p => `<p>${p}</p>`).join('')).join('<hr class="readsep">');
+  const measured = readingState().runs.some(r => r.wpm > 0 && !r.skim);
 
   if (l.phase === 'intro') return `
     <div class="bar">${back}<span class="mute small">${THEMEN[t.thema]}</span></div>
     <h1>Lese-Check</h1>
-    <div class="card"><span class="mute small">${R.words(t.text).length} Wörter</span><h2>${t.titel}</h2></div>
+    <div class="card"><span class="mute small">${l.words} Wörter · ${l.total > 1 ? `${l.k} von ${l.total} Teilen` : 'Kurztext'}</span><h2>${t.titel}</h2>
+      <p class="small mute">${measured ? `Passend zu deinem Tempo von ${l.wpm} Wörtern pro Minute sind das etwa ${R.READ_MINUTES} Minuten.` : `Startwert ${l.wpm} Wörter pro Minute. Ab jetzt passt sich die Länge deinem echten Tempo an.`}</p></div>
     <div class="card tipcard"><b class="small">So geht's</b>
       <ul class="bridges">
         <li><b>Lies in deinem normalen Tempo,</b> so dass du alles verstehst. Die Zeit läuft ab "Start".</li>
-        <li><b>Danach kommen 3 Fragen.</b> Gezählt wird Tempo mal Trefferquote. Überfliegen bringt also nichts.</li>
+        <li><b>Danach kommen ${l.qs.length} Fragen.</b> Gezählt wird Tempo mal Trefferquote. Überfliegen bringt also nichts.</li>
         <li><b>Zum Schluss</b> fasst du den Text in der Sprech-Challenge mündlich zusammen.</li>
       </ul></div>
     <button class="btn" data-action="readGo">Start</button>`;
@@ -651,9 +659,9 @@ function lesen() {
     <button class="btn" data-action="readDone">Fertig gelesen</button>`;
 
   if (l.phase === 'fragen') return `
-    <div class="bar"><span></span><span class="tag">3 Fragen</span></div>
+    <div class="bar"><span></span><span class="tag">${l.qs.length} Fragen</span></div>
     <h1>Was steht im Text?</h1>
-    ${t.fragen.map((q, qi) => `
+    ${l.qs.map((q, qi) => `
       <div class="card">
         <p><b>${qi + 1}. ${q.f}</b></p>
         <div class="opts col">${l.order[qi].map(oi => `<button class="opt ${l.answers[qi] === oi ? 'picked' : ''}" data-ans="${qi}-${oi}">${q.o[oi]}</button>`).join('')}</div>
@@ -672,9 +680,10 @@ function lesen() {
         <div><b>${r.right}/${r.total}</b><span>Fragen richtig</span></div>
         <div><b>${avg ?? '–'}</b><span>7-Tage-Schnitt</span></div>
       </div>
+      ${l.k < l.total ? `<p class="small mute">Du hast ${l.k} von ${l.total} Teilen gelesen. Je schneller du liest, desto mehr vom Text bekommst du.</p>` : ''}
       <p class="small mute">${r.skim ? `<b>${r.wpm} Wörter pro Minute ist eher Überfliegen als Lesen.</b> Dieser Durchgang zählt nicht für den Schnitt.` : 'Nur dein eigener Verlauf zählt. Einzelne Tage schwanken, darum der 7-Tage-Schnitt.'}</p>
     </div>
-    ${t.fragen.map((q, qi) => l.answers[qi] === q.a ? '' : `<div class="fb bad"><b>${q.f}</b><p>Richtig: ${q.o[q.a]}</p></div>`).join('')}
+    ${l.qs.map((q, qi) => l.answers[qi] === q.a ? '' : `<div class="fb bad"><b>${q.f}</b><p>Richtig: ${q.o[q.a]}</p></div>`).join('')}
     <div class="card"><h2>Begriffe aus dem Text</h2>
       <ul class="bridges">${t.begriffe.map(b => `<li><b>${b.wort}:</b> ${b.erkl}</li>`).join('')}</ul></div>
     <div class="card"><b class="small">Quellen</b>
@@ -686,9 +695,9 @@ function lesen() {
 
 function finishRead() {
   const l = lese;
-  const right = l.text.fragen.filter((q, i) => l.answers[i] === q.a).length;
-  const res = R.result(l.text, l.seconds, right, l.text.fragen.length);
-  const run = { id: l.text.id, thema: l.text.thema, date: today(), ...res };
+  const right = l.qs.filter((q, i) => l.answers[i] === q.a).length;
+  const res = R.result(l.words, l.seconds, right, l.qs.length);
+  const run = { id: l.text.id, thema: l.text.thema, date: today(), teile: l.k, ...res };
   commit({ ...state, progress: { ...state.progress, reading: R.recordRead(state.progress.reading, run) } });
   l.result = res; l.phase = 'result';
   render(); window.scrollTo(0, 0);
@@ -704,7 +713,7 @@ const sitName = sit => SITUATIONS[sit] || 'Zusammenfassung';
 
 // After a reading check today, the speaking challenge summarizes that text.
 function todayTalkTopic() {
-  const read = R.readToday(state.progress.reading, TEXTE, today());
+  const read = R.readToday(state.progress.reading, [...LANG, ...TEXTE], today());
   return read
     ? { id: `sum-${read.id}`, sit: 'lesen', text: `Fasse den Text "${read.titel}" mit eigenen Worten zusammen.`,
         tip: 'Worum geht es? Die zwei wichtigsten Punkte. Zum Schluss: Was denkst du darüber?' }

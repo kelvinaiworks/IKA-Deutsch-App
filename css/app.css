@@ -239,3 +239,5 @@ p { margin: 6px 0; }
 .readtext p { font-size: 19px; line-height: 1.6; margin: 0 0 16px; }
 .opt.picked { border-color: var(--green); background: var(--green); color: #fff; }
 .btn:disabled { opacity: .45; }
+
+.readsep { border: 0; border-top: 1px solid currentColor; opacity: .15; margin: 28px 0; }

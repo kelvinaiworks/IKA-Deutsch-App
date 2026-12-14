@@ -18,13 +18,13 @@ export const BLOCKS = {
 // Reading comes before speaking: the speaking challenge then summarizes the text just read.
 const ORDER = ['wiederholung', 'grammatik', 'lesen', 'sprechen', 'autoscroll', 'buch'];
 
-// Minutes per block for each time option (from PLAN.html, section 2).
+// Minutes per block for each time option. Reading is a full 7 minutes, so only rounds from 15 minutes have it.
 export const TABLE = {
-  5:  { wiederholung: 2, grammatik: 0, sprechen: 2, lesen: 1 },
-  10: { wiederholung: 2, grammatik: 3, sprechen: 3, lesen: 2 },
-  15: { wiederholung: 3, grammatik: 5, sprechen: 5, lesen: 2 },
-  20: { wiederholung: 3, grammatik: 5, sprechen: 5, lesen: 3, autoscroll: 4 },
-  30: { wiederholung: 4, grammatik: 8, sprechen: 7, lesen: 3, autoscroll: 4, buch: 4 },
+  5:  { wiederholung: 2, sprechen: 3 },
+  10: { wiederholung: 2, grammatik: 4, sprechen: 4 },
+  15: { wiederholung: 2, grammatik: 3, lesen: 7, sprechen: 3 },
+  20: { wiederholung: 2, grammatik: 4, lesen: 7, sprechen: 4, autoscroll: 3 },
+  30: { wiederholung: 3, grammatik: 7, lesen: 7, sprechen: 5, autoscroll: 4, buch: 4 },
 };
 
 // Any value is snapped down to the nearest offered option, never below 5.
@@ -75,7 +75,7 @@ export function buildRound(minutes, opts = {}) {
       b.variant = leise ? 'leise' : 'laut';
       b.title = leise ? 'Lese-Check: leise lesen' : 'Lese-Check: laut vorlesen';
       b.text = leise
-        ? 'Ein Text aus deinen Themen, Stoppuhr, danach 3 Fragen. Danach fasst du ihn mündlich zusammen.'
+        ? 'Etwa 7 Minuten lesen, so lang wie dein Tempo es braucht. Danach Fragen, dann fasst du den Text mündlich zusammen.'
         : 'Eine Minute einen neuen Text laut vorlesen. Gezählt werden richtig gelesene Wörter.';
     }
     return b;

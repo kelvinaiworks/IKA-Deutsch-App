@@ -20,13 +20,15 @@ Deno.test('table rows add up to their key', () => {
 
 Deno.test('5 min has no grammar block, review time goes to speaking when no cards', () => {
   const r = buildRound(5, { date: '2026-12-14', dueCards: 0 });
-  assertEquals(r.blocks.map(b => b.id), ['lesen', 'sprechen']);
-  assertEquals(r.blocks[1].minutes, 4);
+  assertEquals(r.blocks.map(b => b.id), ['sprechen']);
+  assertEquals(r.blocks[0].minutes, 5);
+  assertEquals(buildRound(10, { date: '2026-12-14' }).blocks.some(b => b.id === 'lesen'), false);
+  for (const m of [15, 20, 30]) assertEquals(buildRound(m, { date: '2026-12-14' }).blocks.find(b => b.id === 'lesen').minutes, 7);
 });
 
 Deno.test('15 min without cards gives review time to grammar', () => {
   const r = buildRound(15, { date: '2026-12-14', dueCards: 0 });
-  assertEquals(r.blocks.find(b => b.id === 'grammatik').minutes, 8);
+  assertEquals(r.blocks.find(b => b.id === 'grammatik').minutes, 5);
   assertEquals(r.blocks.some(b => b.id === 'wiederholung'), false);
 });
 
@@ -61,13 +63,12 @@ Deno.test('round lifecycle records seconds and done flags', () => {
   st = S.finishBlock(st, true, t0 + 120_000);   // 2 min done
   st = S.finishBlock(st, false, t0 + 130_000);  // skipped after 10 s
   assertEquals(S.isRoundOver(st), false);
-  st = S.finishBlock(st, true, t0 + 310_000);
   st = S.finishBlock(st, true, t0 + 430_000);
   assertEquals(S.isRoundOver(st), true);
   st = S.endRound(st, t0 + 430_000);
   assertEquals(st.current, null);
   assertEquals(st.history.length, 1);
-  assertEquals(st.history[0].blocks.map(b => [b.seconds, b.done]), [[120, true], [10, false], [180, true], [120, true]]);
+  assertEquals(st.history[0].blocks.map(b => [b.seconds, b.done]), [[120, true], [10, false], [300, true]]);
   assertEquals(S.todayStats(st, '2026-12-14'), { rounds: 1, seconds: 430 });
   assertEquals(S.totals(st).days, 1);
 });

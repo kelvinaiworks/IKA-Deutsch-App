@@ -3,6 +3,10 @@
 export const KEEP_RUNS = 200;
 // Faster than this is skimming, not reading: shown, but left out of the average.
 export const SKIM_WPM = 500;
+// A reading check is about this long; the text is cut to fit your measured tempo.
+export const READ_MINUTES = 7;
+// Start value until there are measured runs (slow, careful reading in a second language).
+export const DEFAULT_WPM = 150;
 
 export const words = text => text.split(/\s+/).filter(w => /[a-zäöüß0-9]/i.test(w));
 
@@ -21,9 +25,34 @@ export function nextText(texts, done = [], skip = 0) {
   return queue[skip % queue.length];
 }
 
+// Long texts come in sections (each with its own question); a short text is one section.
+export const sections = t => t.abschnitte || [{ text: t.text, fragen: t.fragen }];
+
+// Your tempo: average words per minute of the last 5 real (not skimmed) runs.
+export function tempo(runs = []) {
+  const real = runs.filter(r => r.wpm > 0 && !r.skim).slice(-5);
+  return real.length ? Math.round(real.reduce((s, r) => s + r.wpm, 0) / real.length) : DEFAULT_WPM;
+}
+
+// The k sections to read: the first k-1 plus the last one, so the text always ends with its conclusion.
+export function chosen(text, k) {
+  const secs = sections(text);
+  return k >= secs.length ? secs : [...secs.slice(0, k - 1), secs[secs.length - 1]];
+}
+
+// How many sections fill the reading time at this tempo: the first k whose words reach wpm x minutes.
+export function pickSections(text, wpm, minutes = READ_MINUTES) {
+  const secs = sections(text), goal = wpm * minutes;
+  let n = 0;
+  for (let k = 0; k < secs.length; k++) {
+    n += words(secs[k].text).length;
+    if (n >= goal) return k + 1;
+  }
+  return secs.length;
+}
+
 // Effective speed = words per minute x share of questions right. Skimming then does not pay off.
-export function result(text, seconds, right, total) {
-  const n = words(text.text).length;
+export function result(n, seconds, right, total) {
   const wpm = seconds > 0 ? Math.round(n / (seconds / 60)) : 0;
   return { words: n, seconds: Math.round(seconds), wpm, right, total, eff: total ? Math.round(wpm * right / total) : wpm, skim: wpm > SKIM_WPM };
 }
