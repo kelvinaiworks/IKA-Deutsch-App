@@ -216,3 +216,21 @@ p { margin: 6px 0; }
 .bridges li { margin-bottom: 8px; }
 .linkbtn { border: 0; background: transparent; font: inherit; font-size: 15px; font-weight: 700; color: var(--deep); padding: 10px 0; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .explain p:first-child { margin-top: 0; }
+/* Speaking */
+.talkclock { text-align: center; margin: 24px 0 10px; }
+.talkclock b { display: block; font-size: 84px; font-weight: 900; line-height: 1; }
+.talkclock small { color: var(--mute); }
+.meterbar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; margin: 10px 0 18px; }
+.meterbar i { display: block; height: 100%; width: 0; background: var(--green); transition: width .05s; }
+.live { min-height: 52px; color: var(--mute); font-size: 16px; text-align: center; }
+.ahmbtn {
+  display: block; width: 100%; min-height: 160px; border: 0; border-radius: 24px; background: var(--lemon); color: var(--ink);
+  font: inherit; font-size: 34px; font-weight: 900; cursor: pointer;
+}
+.ahmbtn:active { transform: scale(.97); }
+.ahmbtn b { display: block; font-size: 48px; }
+.statgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+.statgrid div { background: var(--bg); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; }
+.statgrid b { font-size: 26px; }
+.statgrid span { font-size: 13px; color: var(--mute); }
+.time:disabled { opacity: .45; }

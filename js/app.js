@@ -1,4 +1,4 @@
-import { TIME_OPTIONS, BLOCKS, buildRound, localDate } from './session.js';
+import { TIME_OPTIONS, BLOCKS, buildRound, localDate, dayIndex } from './session.js';
 import * as S from './store.js';
 import * as G from './game.js';
 import { VERSION } from './version.js';
@@ -6,6 +6,8 @@ import * as Y from './sync.js';
 import * as D from './drill.js';
 import * as C from './cards.js';
 import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
+import * as P from './speak.js';
+import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
 
 const $app = document.getElementById('app');
 let state = S.load();
@@ -19,6 +21,7 @@ let sync = Y.loadSync();
 let syncing = false;
 let topicId = null;    // open explanation topic
 let topicBack = 'wissen';
+let talk = null;       // the speaking challenge in progress
 let drill = null;      // the level, boss or test being played (not stored: closing the app restarts it)
 let autoNext = null;   // timer that moves on after a right answer
 
@@ -82,6 +85,7 @@ async function keepAwake(on) {
 
 /* ---------- screens ---------- */
 function show(name) {
+  if (screen === 'sprechen' && name !== 'sprechen') stopAudio(true);
   screen = name;
   clearInterval(tick);
   clearTimeout(autoNext);
@@ -91,7 +95,7 @@ function show(name) {
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
@@ -244,7 +248,7 @@ function runde() {
       </svg>
       <div class="t"><span id="clock">${mmss(b.minutes * 60)}</span><small id="clockLabel">übrig</small></div>
     </div>
-    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
+    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
       <button class="btn" id="doneBtn" data-action="done">Fertig</button>
@@ -564,11 +568,209 @@ function resultView() {
     ${r.xp ? `<div class="card deep"><b class="big lemon">+${r.xp} XP</b>${d.kind === 'boss' && n ? `<p class="small">Neue Welt offen: ${n.world}</p>` : ''}</div>` : ''}
     ${passed && !r.newlyPassed ? '<p class="small mute">Schon vorher geschafft, die XP gab es beim ersten Mal.</p>' : ''}
     ${wrongList}
+    ${passed && d.kind === 'boss' && BOSS_THEMEN[G.WORLDS[d.wi].id] ? `<div class="card"><h2>Sprech-Teil</h2><p class="small mute">60 Sekunden frei sprechen und dabei die Grammatik dieser Welt nutzen. Kein Muss, aber genau hier wird aus Wissen Können.</p><button class="btn lemon-btn" data-action="bossTalk">Sprech-Teil starten</button></div>` : ''}
     ${passed && n && D.hasContent(n.wi) ? `<button class="btn" data-action="drillNext">Weiter: ${n.title}</button>` : ''}
     <button class="btn ${passed ? 'ghost' : ''}" data-action="drillAgain">${passed ? 'Nochmal spielen' : 'Nochmal versuchen'}</button>
     ${back}`;
 }
 
+/* ---------- speaking challenge ---------- */
+
+// Recording side effects live here; the measuring is in speak.js.
+let audio = null; // { stream, ctx, analyser, timer, mr, chunks, rec, recWanted, restarts, finalText, lastInterim }
+
+function talkCard() {
+  const t = speakTopic(dayIndex(today()));
+  return `
+    <div class="card">
+      <span class="mute small">Heutiges Thema · ${SITUATIONS[t.sit]}</span>
+      <h2>${t.text}</h2>
+      <button class="btn lemon-btn" data-action="talkStart">Sprech-Challenge starten</button>
+    </div>`;
+}
+
+function startTalk(fromRound, bossTopic = null, length = null) {
+  const sp = state.progress.speak || P.emptySpeak();
+  talk = {
+    fromRound, boss: !!bossTopic, skip: 0,
+    topic: bossTopic || speakTopic(dayIndex(today())),
+    length: length || sp.unlocked || P.LENGTHS[0],
+    phase: 'intro', ahm: 0, text: '', frames: [], srError: null, audioUrl: null, result: null,
+  };
+  show('sprechen');
+}
+
+async function startAudio() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const mr = new MediaRecorder(stream);
+    audio = { stream, ctx, analyser, mr, chunks: [], rec: null, recWanted: true, restarts: 0, finalText: '', lastInterim: '' };
+    talk.frames = []; talk.startedAt = Date.now(); talk.phase = 'rec';
+    mr.ondataavailable = e => audio && audio.chunks.push(e.data);
+    mr.start();
+    render();
+    audio.timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0; for (const v of buf) sum += v * v;
+      const rms = Math.sqrt(sum / buf.length);
+      talk.frames.push(rms);
+      const left = talk.length - (Date.now() - talk.startedAt) / 1000;
+      const clock = document.getElementById('talkClock');
+      if (clock) clock.textContent = Math.max(0, Math.ceil(left));
+      const meter = document.getElementById('meter');
+      if (meter) meter.style.width = Math.min(100, rms * 600) + '%';
+      if (left <= 0) stopAudio(false);
+    }, P.FRAME_MS);
+    startRecognition();
+  } catch (err) {
+    toast('Kein Mikrofon: ' + (err.message || err.name));
+  }
+}
+
+// Live transcript for word fillers and tempo. Whether iOS allows it next to the recording is
+// exactly what this tests: if it fails, the recording still runs and the result says so.
+function startRecognition() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { talk.srError = 'nicht verfügbar'; return; }
+  const once = () => {
+    const rec = new SR();
+    rec.lang = 'de-DE'; rec.continuous = true; rec.interimResults = true;
+    rec.onresult = e => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) { audio.finalText += e.results[i][0].transcript + ' '; audio.lastInterim = ''; }
+        else interim += e.results[i][0].transcript;
+      }
+      if (interim) audio.lastInterim = interim;
+      const live = document.getElementById('live');
+      if (live) live.textContent = (audio.finalText + audio.lastInterim).split(' ').slice(-14).join(' ');
+    };
+    rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') talk.srError = e.error; };
+    // iOS ends sessions on its own: keep the text and restart while recording.
+    rec.onend = () => {
+      if (!audio) return;
+      if (audio.lastInterim) { audio.finalText += audio.lastInterim + ' '; audio.lastInterim = ''; }
+      if (audio.recWanted && audio.restarts < 20 && !talk.srError) { audio.restarts++; try { once(); } catch (_) {} }
+    };
+    audio.rec = rec;
+    rec.start();
+  };
+  try { once(); } catch (err) { talk.srError = err.message; }
+}
+
+function stopAudio(discard) {
+  if (!audio) return;
+  const a = audio;
+  clearInterval(a.timer);
+  a.recWanted = false;
+  try { a.rec && a.rec.stop(); } catch (_) {}
+  if (discard) {
+    try { a.mr.state !== 'inactive' && a.mr.stop(); } catch (_) {}
+    a.stream.getTracks().forEach(t => t.stop()); a.ctx.close();
+    audio = null;
+    return;
+  }
+  talk.seconds = (Date.now() - talk.startedAt) / 1000;
+  a.mr.onstop = () => {
+    a.stream.getTracks().forEach(t => t.stop()); a.ctx.close();
+    talk.audioUrl = URL.createObjectURL(new Blob(a.chunks, { type: a.mr.mimeType || 'audio/mp4' }));
+    // The recognizer may deliver its last words a moment after stop.
+    setTimeout(() => {
+      talk.text = (a.finalText + a.lastInterim).trim();
+      audio = null;
+      talk.phase = 'listen';
+      if (screen === 'sprechen') render();
+    }, 600);
+  };
+  a.mr.stop();
+}
+
+function finishTalk() {
+  const sum = P.summarize({ seconds: talk.seconds, frames: talk.frames, text: talk.text, ahm: talk.ahm });
+  const run = { ...sum, date: today(), length: talk.length, topic: talk.topic.id || 'boss', sr: talk.srError || (sum.transcript ? 'ok' : 'leer') };
+  const r = P.recordRun(state.progress.speak, run);
+  commit({ ...state, progress: { ...state.progress, speak: r.speak } });
+  talk.result = { ...run, newBest: r.newBest, unlockedNow: r.unlockedNow };
+  talk.phase = 'result';
+  render(); window.scrollTo(0, 0);
+  autoSync();
+}
+
+function sprechen() {
+  const t = talk;
+  const back = `<button class="icon-btn" data-action="talkQuit">${t.fromRound && state.current ? '‹ Runde' : '‹ Start'}</button>`;
+  const sp = state.progress.speak || P.emptySpeak();
+
+  if (t.phase === 'intro') return `
+    <div class="bar">${back}<span class="mute small">${t.boss ? 'Boss: Sprech-Teil' : SITUATIONS[t.topic.sit]}</span></div>
+    <h1>Sprech-Challenge</h1>
+    <div class="card"><h2>${t.topic.text}</h2><p class="small mute">Aufbau: ${t.topic.tip}</p>
+      ${t.boss ? '' : '<button class="linkbtn" data-action="talkOther">Anderes Thema</button>'}</div>
+    <div class="times" role="group" aria-label="Länge wählen">
+      ${P.LENGTHS.map(l => {
+        const open = P.availableLengths(sp).includes(l) || t.boss;
+        return `<button class="time" ${open ? `data-len="${l}"` : 'disabled'} aria-pressed="${l === t.length}">${open ? l : '🔒'}<small>Sek</small></button>`;
+      }).join('')}
+    </div>
+    <div class="card tipcard"><b class="small">So geht's</b>
+      <ul class="bridges">
+        <li><b>Sprechen:</b> Die App nimmt auf und misst Pausen und Tempo.</li>
+        <li><b>Anhören:</b> Du tippst bei jedem "äh" oder "ähm".</li>
+        <li><b>Ziel:</b> Lieber eine kurze Pause als ein ähm. Eine Pause wirkt souverän.</li>
+      </ul></div>
+    <button class="btn" data-action="talkRec">Aufnahme starten</button>
+    <p class="small mute" style="text-align:center">Nächste Länge frei ab höchstens ${P.UNLOCK_FPM} Füllwörtern pro Minute.</p>`;
+
+  if (t.phase === 'rec') return `
+    <div class="bar">${back}<span class="tag">Aufnahme</span></div>
+    <p class="mute small">${t.topic.text}</p>
+    <div class="talkclock"><b id="talkClock">${t.length}</b><small>Sekunden</small></div>
+    <div class="meterbar"><i id="meter"></i></div>
+    <p class="live" id="live">${t.srError ? '' : 'Mitschrift startet, sobald du sprichst...'}</p>
+    <button class="btn dark" data-action="talkStop">Fertig</button>`;
+
+  if (t.phase === 'listen') return `
+    <div class="bar">${back}<span class="tag">Schritt 2: Anhören</span></div>
+    <h1>Hör dich an</h1>
+    <p class="mute">Tipp bei jedem "äh" oder "ähm" auf den großen Knopf. Das trainiert dein Ohr.</p>
+    <audio controls playsinline src="${t.audioUrl}" style="width:100%;margin:12px 0"></audio>
+    <button class="ahmbtn" data-action="ahm">ähm <b id="ahmCount">${t.ahm}</b></button>
+    <div class="row" style="margin-top:12px">
+      <button class="btn ghost" data-action="ahmUndo">−1</button>
+      <button class="btn" data-action="talkDone">Auswerten</button>
+    </div>`;
+
+  const r = t.result;
+  const fill = Object.entries(r.fillers).map(([w, n]) => `${w} ${n}×`).join(', ');
+  const best = sp.best[r.length];
+  return `
+    <div class="bar"><span></span></div>
+    <h1>${r.fpm <= P.UNLOCK_FPM ? 'Souverän!' : 'Gut gemacht.'}</h1>
+    <p class="mute">${r.seconds} Sekunden gesprochen.</p>
+    ${r.unlockedNow ? `<div class="card deep"><b class="lemon">Neue Stufe frei: ${r.unlockedNow} Sekunden</b></div>` : ''}
+    ${r.newBest ? '<div class="card deep"><b class="lemon">Neuer Bestwert!</b></div>' : ''}
+    <div class="card">
+      <div class="statgrid">
+        <div><b>${r.fpm}</b><span>Füllwörter pro Minute</span></div>
+        <div><b>${r.ahm}</b><span>ähm (getippt)</span></div>
+        <div><b>${r.pauses}</b><span>Pausen über 0,7 s</span></div>
+        <div><b>${r.longPauses}</b><span>Pausen über 1,5 s</span></div>
+        <div><b>${r.wpm || '?'}</b><span>Wörter pro Minute</span></div>
+        <div><b>${r.speakShare} %</b><span>Sprechanteil</span></div>
+      </div>
+      ${fill ? `<p class="small">Füllwörter erkannt: <b>${fill}</b></p>` : r.transcript ? '<p class="small">Keine Wort-Füllwörter erkannt.</p>' : ''}
+      ${best ? `<p class="small mute">Bestwert bei ${r.length} s: ${best.fpm} pro Minute.</p>` : ''}
+    </div>
+    ${r.transcript ? `<div class="card"><b class="small">Mitschrift</b><p class="small">${t.text}</p></div>`
+      : `<div class="card"><p class="small mute">Keine Mitschrift (${r.sr}). Wörter und Wort-Füllwörter fehlen deshalb. Pausen und ähm sind trotzdem gemessen. Läuft die App über das Home-Bildschirm-Symbol?</p></div>`}
+    <p class="small mute">Pausen sind gut, solange sie bewusst sind. Viele Pausen über 1,5 s heißen meist: Satz nicht zu Ende gedacht.</p>
+    <button class="btn ghost" data-action="talkAgain">Nochmal</button>
+    <button class="btn" data-action="talkQuit">${t.fromRound && state.current ? 'Zurück zur Runde' : 'Zum Start'}</button>`;
+}
 /* ---------- explanations ---------- */
 
 // Item ids look like "w2-3-7": world, level, number.
@@ -667,6 +869,20 @@ function levelTap(ref) {
 
 const actions = {
   placement() { startDrill('test', null, null, false); },
+  talkStart() { startTalk(!!state.current); },
+  bossTalk() { const wid = G.WORLDS[drill.wi].id; startTalk(drill.fromRound && !!state.current, BOSS_THEMEN[wid], 60); },
+  talkOther() { talk.skip++; talk.topic = speakTopic(dayIndex(today()), talk.skip); render(); },
+  talkRec() { startAudio(); },
+  talkStop() { stopAudio(false); },
+  ahm(n = 1) { talk.ahm = Math.max(0, talk.ahm + n); const el = document.getElementById('ahmCount'); if (el) el.textContent = talk.ahm; },
+  ahmUndo() { actions.ahm(-1); },
+  talkDone() { finishTalk(); },
+  talkAgain() { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); },
+  talkQuit() {
+    if (talk.phase === 'rec' && !confirm('Aufnahme abbrechen?')) return;
+    const back = talk.fromRound && state.current ? 'runde' : 'home';
+    show(back); talk = null;
+  },
   topicBack() { show(topicBack === 'ueben' && !drill ? 'home' : topicBack); },
   playReview() { startDrill('review', null, null, !!state.current); },
   playNext() {
@@ -762,7 +978,7 @@ const actions = {
 };
 
 $app.addEventListener('click', e => {
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-len]');
   if (!el) return;
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
@@ -771,6 +987,7 @@ $app.addEventListener('click', e => {
   else if (el.dataset.chip) { drill.prep.picked.push(+el.dataset.chip); render(); }
   else if (el.dataset.unpick) { drill.prep.picked.splice(+el.dataset.unpick, 1); render(); }
   else if (el.dataset.min) { pickedMinutes = Number(el.dataset.min); render(); }
+  else if (el.dataset.len) { talk.length = Number(el.dataset.len); render(); }
   else actions[el.dataset.action]?.();
 });
 
