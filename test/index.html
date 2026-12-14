@@ -96,8 +96,12 @@
   <div class="card">
     <h2>3. Buch-Scanner</h2>
     <p class="hint">Halte die Kamera auf den Strichcode hinten auf einem Buch (ISBN, beginnt mit 978).</p>
-    <button id="scanBtn">Kamera starten</button>
+    <button id="photoBtn" type="button">📷 Foto vom Strichcode (empfohlen)</button>
+    <input id="photoIn" type="file" accept="image/*" capture="environment" hidden>
+    <button id="scanBtn" class="sec">Live-Kamera starten</button>
     <div id="reader"></div>
+    <p class="hint">Oder die ISBN von Hand eintippen (steht über dem Strichcode):</p>
+    <div style="display:flex;gap:8px"><input id="isbnIn" inputmode="numeric" placeholder="978..." style="flex:1;font:inherit;border:1px solid var(--line);border-radius:10px;padding:10px"><button id="isbnBtn" style="width:auto">Suchen</button></div>
     <div id="scanOut" class="out"></div>
   </div>
 
@@ -298,31 +302,66 @@ function stopRec() {
 }
 
 /* ---------- 3. Barcode scanner ---------- */
+const FORMATS = () => [Html5QrcodeSupportedFormats.EAN_13, Html5QrcodeSupportedFormats.EAN_8, Html5QrcodeSupportedFormats.UPC_A];
 let scanner = null;
-$('scanBtn').onclick = async () => {
-  if (scanner) { await scanner.stop().catch(() => {}); scanner = null; $('scanBtn').textContent = 'Kamera starten'; return; }
-  if (!window.Html5Qrcode) { $('scanOut').textContent = 'Scanner-Bibliothek nicht geladen (Internet?).'; R.scan = { error: 'lib' }; summary(); return; }
-  scanner = new Html5Qrcode('reader', { formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13], verbose: false });
-  $('scanBtn').textContent = 'Kamera stoppen';
+
+// Look the ISBN up in Open Library first, then Google Books (better for German books, but rate-limited).
+async function lookup(raw, via) {
+  const code = String(raw).replace(/[^0-9X]/gi, '');
+  R.scan = { isbn: code, weg: via };
+  $('scanOut').textContent = `Erkannt (${via}): ${code}\nSuche Buch...`;
+  let title = null, pages = null, src = null;
   try {
-    await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 260, height: 120 } }, async code => {
-      await scanner.stop(); scanner = null; $('scanBtn').textContent = 'Nochmal scannen';
-      $('scanOut').textContent = `Erkannt: ${code}\nSuche Buch...`;
-      R.scan = { isbn: code };
-      try {
-        const r = await fetch(`https://openlibrary.org/isbn/${code}.json`);
-        if (!r.ok) throw new Error('nicht gefunden');
-        const b = await r.json();
-        R.scan.titel = b.title; R.scan.seiten = b.number_of_pages || null;
-        $('scanOut').textContent = `Erkannt: ${code}\nTitel: ${b.title}\nSeiten: ${b.number_of_pages || 'unbekannt (dann von Hand eintragen)'}`;
-      } catch (e) {
-        R.scan.titel = null;
-        $('scanOut').textContent = `Erkannt: ${code}\nBuch nicht in Open Library. Dann tippen wir Titel und Seiten von Hand ein.`;
-      }
-      summary();
-    });
+    const r = await fetch(`https://openlibrary.org/isbn/${code}.json`);
+    if (r.ok) { const b = await r.json(); title = b.title; pages = b.number_of_pages || null; src = 'Open Library'; }
+  } catch (_) {}
+  if (!title || !pages) {
+    try {
+      const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${code}`);
+      const d = await r.json();
+      const v = d.items && d.items[0] && d.items[0].volumeInfo;
+      if (v) { title = title || v.title; pages = pages || v.pageCount || null; src = src ? src + ' + Google' : 'Google Books'; }
+    } catch (_) {}
+  }
+  Object.assign(R.scan, { titel: title, seiten: pages, quelle: src });
+  $('scanOut').textContent = title
+    ? `Erkannt (${via}): ${code}\nTitel: ${title}\nSeiten: ${pages || 'unbekannt (dann von Hand)'}\nQuelle: ${src}`
+    : `Erkannt (${via}): ${code}\nBuch in keiner Datenbank gefunden. Dann tippen wir Titel und Seiten von Hand ein.`;
+  summary();
+}
+
+// Photo mode: the native iOS camera focuses properly, which live scanning often does not.
+$('photoBtn').onclick = () => $('photoIn').click();
+$('photoIn').onchange = async () => {
+  const f = $('photoIn').files[0]; if (!f) return;
+  if (!window.Html5Qrcode) { $('scanOut').textContent = 'Scanner-Bibliothek nicht geladen (Internet?).'; return; }
+  $('scanOut').textContent = 'Lese Foto...';
+  if (scanner) { await scanner.stop().catch(() => {}); scanner = null; }
+  const tmp = new Html5Qrcode('reader', { formatsToSupport: FORMATS(), verbose: false });
+  try { const code = await tmp.scanFile(f, false); await lookup(code, 'Foto'); }
+  catch (_) { $('scanOut').textContent = 'Im Foto keinen Strichcode gefunden. Tipp: näher ran, gerade halten, gutes Licht. Oder ISBN eintippen.'; R.scan = { error: 'foto ohne code' }; summary(); }
+  $('photoIn').value = '';
+};
+
+$('isbnBtn').onclick = () => { const v = $('isbnIn').value.trim(); if (v.length >= 10) lookup(v, 'von Hand'); };
+
+$('scanBtn').onclick = async () => {
+  if (scanner) { await scanner.stop().catch(() => {}); scanner = null; $('scanBtn').textContent = 'Live-Kamera starten'; return; }
+  if (!window.Html5Qrcode) { $('scanOut').textContent = 'Scanner-Bibliothek nicht geladen (Internet?).'; R.scan = { error: 'lib' }; summary(); return; }
+  scanner = new Html5Qrcode('reader', { formatsToSupport: FORMATS(), verbose: false });
+  $('scanBtn').textContent = 'Kamera stoppen';
+  $('scanOut').textContent = 'Strichcode quer in den Rahmen halten, ca. 15 cm Abstand...';
+  try {
+    await scanner.start(
+      { facingMode: 'environment' },
+      { fps: 15, qrbox: (w, h) => ({ width: Math.floor(w * 0.9), height: Math.floor(h * 0.45) }),
+        videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } },
+      async code => {
+        await scanner.stop(); scanner = null; $('scanBtn').textContent = 'Nochmal live scannen';
+        await lookup(code, 'Live');
+      });
   } catch (err) {
-    scanner = null; $('scanBtn').textContent = 'Kamera starten';
+    scanner = null; $('scanBtn').textContent = 'Live-Kamera starten';
     $('scanOut').textContent = 'Kamera-Fehler: ' + err; R.scan = { error: String(err) }; summary();
   }
 };
