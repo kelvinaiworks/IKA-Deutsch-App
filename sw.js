@@ -1,5 +1,5 @@
 // Offline cache for the app shell. deploy.sh stamps VERSION; a new value makes iOS install fresh files.
-const VERSION = '20261215-0925';
+const VERSION = '20261215-0956';
 const CACHE = 'ika-deutsch-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'manifest.json', 'css/app.css',
@@ -30,4 +30,26 @@ self.addEventListener('fetch', e => {
   if (!ASSETS.includes(rel)) return;
   e.respondWith(caches.match(rel === './' ? './' : rel, { ignoreSearch: true })
     .then(hit => hit || fetch(e.request)));
+});
+
+// Daily reminder (GitHub job "Erinnerung" in IKA-Deutsch-Daten sends it). iOS requires every push
+// to show a notification, so there is always a fallback text.
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) {}
+  e.waitUntil(self.registration.showNotification(d.title || 'Zeit für Deutsch', {
+    body: d.body || 'Eine Runde, und der Tag zählt.',
+    icon: 'icons/icon-192.png',
+    data: { url: d.url || './' },
+  }));
+});
+
+// Tapping the notification opens the home-screen app, or brings it to the front if it is open.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const open = list.find(c => c.url.startsWith(self.registration.scope));
+    return open ? open.focus() : self.clients.openWindow(url);
+  }));
 });

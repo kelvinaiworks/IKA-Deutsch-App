@@ -50,6 +50,27 @@ async function autoSync(force = false) {
   if (force) toast(r.ok ? 'An GitHub gesendet' : r.error);
 }
 
+// Daily reminder. The private half of this key pair is a secret in IKA-Deutsch-Daten; this half is public.
+const VAPID_PUBLIC = 'BAR6n25F1UOKuFZbMiPPeUmqLYkDDLrukvkk1qAPBH_SQkDliVG9e-6RNZoWlWwGg6bYjfi3FRiNmu8Rw-8rLyw';
+const pushReady = () => 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
+const b64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+
+function pushCard() {
+  let body;
+  if (!standalone || !pushReady()) body = '<p class="small mute">Mitteilungen gehen nur in der App vom Home-Bildschirm, nicht in Safari.</p>';
+  else if (!sync.token) body = '<p class="small mute">Zuerst oben den GitHub-Schlüssel speichern. Darüber sieht die Erinnerung, ob du heute schon geübt hast.</p>';
+  else if (Notification.permission === 'denied') body = '<p class="small"><span class="skip">Mitteilungen sind blockiert.</span> In den iPhone-Einstellungen unter Mitteilungen die App "Deutsch" erlauben, dann hier neu verbinden.</p><button class="btn ghost" data-action="pushOn">Neu verbinden</button>';
+  else if (sync.pushAt && Notification.permission === 'granted') body = `
+    <p class="small"><span class="ok">✓ An</span> seit ${timeText(sync.pushAt)}</p>
+    <p class="small mute">Gegen 8 Uhr und gegen 20 Uhr, aber nur, wenn du an dem Tag noch nicht geübt hast. Die Uhrzeit kann sich um bis zu 30 Minuten verschieben.</p>
+    <button class="btn" data-action="pushTest">Test-Mitteilung</button>
+    <button class="btn ghost" data-action="pushOn">Neu verbinden</button>`;
+  else body = `
+    <p class="small mute">Gegen 8 Uhr eine Erinnerung, gegen 20 Uhr eine zweite, wenn deine Streak in Gefahr ist. Hast du schon geübt, kommt nichts.</p>
+    <button class="btn" data-action="pushOn">Mitteilungen erlauben</button>`;
+  return `<div class="card"><h2>Erinnerung</h2>${body}</div>`;
+}
+
 const timeText = ms => {
   const d = new Date(ms);
   const sameDay = localDate(d) === today();
@@ -327,6 +348,8 @@ function einstellungen() {
           style="width:100%;font:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin:6px 0">
         <button class="btn" data-action="syncSave">Speichern und testen</button>`}
     </div>
+
+    ${pushCard()}
 
     <div class="card">
       <h2>Speicher</h2>
@@ -1127,6 +1150,25 @@ const actions = {
     autoSync(true);
   },
   syncNow() { autoSync(true); },
+  async pushOn() {
+    try {
+      // Must be the first await: iOS only asks inside the tap.
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { toast('Mitteilungen wurden nicht erlaubt.'); render(); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription()
+        || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUBLIC) });
+      const r = await Y.savePush(sub.toJSON(), sync.token);
+      if (!r.ok) { toast(r.error); return; }
+      sync = { ...sync, pushAt: Date.now(), pushEndpoint: sub.endpoint }; Y.saveSync(sync);
+      render(); toast('Erinnerungen sind an');
+    } catch (err) { toast('Mitteilungen gingen nicht: ' + err.message); }
+  },
+  async pushTest() {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification('Zeit für Deutsch', { body: 'So sieht deine Erinnerung aus.', icon: 'icons/icon-192.png', data: { url: './' } });
+  },
+
   async syncPull() {
     try {
       const next = await Y.pull(sync.token);
@@ -1182,6 +1224,19 @@ if (state.current && state.current.date !== today()) commit(S.endRound(state));
 render();
 autoSync(); // catch up on rounds that could not be sent last time
 window.addEventListener('online', () => autoSync());
+
+// iOS can renew a push subscription. If the address changed, send the new one, otherwise the
+// reminder job would write to a dead address.
+(async () => {
+  if (!sync.pushAt || !sync.token || !pushReady() || Notification.permission !== 'granted') return;
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!sub) { sync = { ...sync, pushAt: null }; Y.saveSync(sync); return; }
+    if (sub.endpoint !== sync.pushEndpoint && (await Y.savePush(sub.toJSON(), sync.token)).ok) {
+      sync = { ...sync, pushEndpoint: sub.endpoint }; Y.saveSync(sync);
+    }
+  } catch (_) {}
+})();
 
 (async () => {
   try { persisted = navigator.storage?.persist ? await navigator.storage.persist() : null; } catch (_) {}

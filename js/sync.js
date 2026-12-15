@@ -63,32 +63,39 @@ export async function testToken(token, fetchFn = fetch) {
   return { ok: true };
 }
 
-async function currentSha(token, fetchFn) {
-  const r = await call(fetchFn, `${API}/contents/${FILE}`, { headers: headers(token) });
+async function currentSha(token, fetchFn, file) {
+  const r = await call(fetchFn, `${API}/contents/${file}`, { headers: headers(token) });
   if (r.status === 404) return { sha: null };
   if (!r.ok) return { error: r.status };
   return { sha: (await r.json()).sha };
 }
 
-// Writes stand.json; one retry covers the case where another device wrote in between (409).
-export async function push(state, token, fetchFn = fetch, now = new Date()) {
-  const body = toBackup(state, now);
+// Writes one file; one retry covers the case where another device wrote in between (409).
+async function putFile(file, text, message, token, fetchFn) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const cur = await currentSha(token, fetchFn);
+    const cur = await currentSha(token, fetchFn, file);
     if (cur.error !== undefined) return { ok: false, error: errorText(cur.error) };
-    const r = await call(fetchFn, `${API}/contents/${FILE}`, {
+    const r = await call(fetchFn, `${API}/contents/${file}`, {
       method: 'PUT',
       headers: { ...headers(token), 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message: `Stand ${now.toISOString().slice(0, 16).replace('T', ' ')} (${state.history.length} Runden)`,
-        content: toBase64(body),
-        ...(cur.sha ? { sha: cur.sha } : {}),
-      }),
+      body: JSON.stringify({ message, content: toBase64(text), ...(cur.sha ? { sha: cur.sha } : {}) }),
     });
     if (r.ok) return { ok: true };
     if (r.status !== 409 && r.status !== 422) return { ok: false, error: errorText(r.status) };
   }
   return { ok: false, error: 'Konflikt beim Speichern. Wird beim nächsten Mal nachgeholt.' };
+}
+
+export function push(state, token, fetchFn = fetch, now = new Date()) {
+  return putFile(FILE, toBackup(state, now),
+    `Stand ${now.toISOString().slice(0, 16).replace('T', ' ')} (${state.history.length} Runden)`, token, fetchFn);
+}
+
+// The push subscription for the daily reminder. The GitHub job "Erinnerung" reads it from here.
+export const PUSH_FILE = 'push.json';
+export function savePush(subscription, token, fetchFn = fetch, now = new Date()) {
+  return putFile(PUSH_FILE, JSON.stringify({ savedAt: now.toISOString(), subscription }, null, 1),
+    'Mitteilungen erlaubt', token, fetchFn);
 }
 
 // Reads stand.json back, e.g. on a new iPhone. Returns the parsed state.
