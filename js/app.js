@@ -948,7 +948,9 @@ function stopScroll() { if (scroller) cancelAnimationFrame(scroller.raf); }
 function endScroll() { stopScroll(); scroller.phase = 'ende'; render(); window.scrollTo(0, 0); }
 function setScrollTempo(by) {
   scroller.wpm = A.clampScroll(scroller.wpm + by);
-  document.getElementById('promptWpm').textContent = scroller.wpm;
+  const el = document.getElementById('promptWpm');
+  el.textContent = scroller.wpm;
+  el.animate([{ background: '#FFE45C', transform: 'scale(1.35)' }, { background: 'transparent', transform: 'none' }], 450);
 }
 
 function finishRead() {

@@ -25,7 +25,9 @@
   --b-buch: #B9B5AA;
 }
 
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* manipulation: no zoom on double tap (it also swallows fast taps on a button); pinch zoom still works */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+button { -webkit-user-select: none; user-select: none; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 body {
   font: 17px/1.45 'Archivo', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -271,3 +273,5 @@ p { margin: 6px 0; }
 .promptbar small { display: block; font-size: 11px; font-weight: 600; color: var(--mute); }
 .stepbtn { width: 48px; height: 48px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 26px; font-weight: 700; cursor: pointer; }
 .optnote { display: block; font-size: 14px; font-weight: 500; opacity: .85; margin-top: 2px; }
+#promptWpm { display: inline-block; padding: 0 6px; border-radius: 8px; }
+.stepbtn:active { background: var(--lemon); }

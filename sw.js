@@ -1,5 +1,5 @@
 // Offline cache for the app shell. deploy.sh stamps VERSION; a new value makes iOS install fresh files.
-const VERSION = '20261215-1034';
+const VERSION = '20261215-1043';
 const CACHE = 'ika-deutsch-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'manifest.json', 'css/app.css',

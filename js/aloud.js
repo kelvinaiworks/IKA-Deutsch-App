@@ -134,8 +134,9 @@ export function recordLoud(reading, run) {
 
 /* ---------- teleprompter ---------- */
 
-export const SCROLL_STEP = 10;
-export const SCROLL_MIN = 80, SCROLL_MAX = 260;
+// Smaller steps are hard to see: 10 words per minute change the speed by only 5 %.
+export const SCROLL_STEP = 20;
+export const SCROLL_MIN = 60, SCROLL_MAX = 400;
 // Until reading aloud is measured, the silent tempo has to do. It can be far too fast to speak.
 export const SCROLL_GUESS_MAX = 170;
 
