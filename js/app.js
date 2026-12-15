@@ -135,13 +135,14 @@ function show(name) {
   screen = name;
   clearInterval(tick);
   clearTimeout(autoNext);
+  if (name === 'home' && !state.current) keepAwake(false);
   if (name === 'home' && reloadWhenHome) { location.reload(); return; }
   render();
   window.scrollTo(0, 0);
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
@@ -183,6 +184,11 @@ function home() {
       <span class="small mute">${nextRead() ? `Nächster Text: ${nextRead().titel}` : 'Alle Texte gelesen'}</span>
       <span class="chev" aria-hidden="true">›</span>
     </button>`}
+    <button class="card cardbtn" data-action="skala">
+      <h2 style="margin:0">Dein Lesetempo</h2>
+      <span class="small mute">Skala und Verlauf: wo du stehst, was gut ist</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
     ${c ? '' : `<button class="card cardbtn" data-action="freeGrammar">
       <h2 style="margin:0">Grammatik-Training</h2>
       <span class="small mute">Nur Aufgaben, ohne Runde, so lange du willst</span>
@@ -699,7 +705,7 @@ function setReadMode(mode) {
 function lesen() {
   const l = lese, t = l.text;
   const back = `<button class="icon-btn" data-action="readQuit">${l.fromRound && state.current ? '‹ Runde' : '‹ Start'}</button>`;
-  const measured = readingState().runs.some(r => r.wpm > 0 && !r.skim);
+  const measured = readingState().runs.some(r => R.isReal(r, 'wpm'));
 
   if (l.phase === 'intro') {
     const sc = l.mode === 'scroll' ? scrollText() : null;
@@ -767,8 +773,9 @@ function lesen() {
       </div>
       ${l.k < l.total ? `<p class="small mute">Du hast ${l.k} von ${l.total} Teilen gelesen. Je schneller du liest, desto mehr vom Text bekommst du.</p>` : ''}
       ${r.wpm ? '' : '<p class="small mute">Leise war zu wenig Text übrig für eine Messung.</p>'}
-      <p class="small mute">${r.skim ? `<b>${r.wpm} Wörter pro Minute ist eher Überfliegen als Lesen.</b> Dieser Durchgang zählt nicht für den Schnitt.` : 'Nur dein eigener Verlauf zählt. Einzelne Tage schwanken, darum der 7-Tage-Schnitt.'}</p>
+      <p class="small mute">${r.skim ? `<b>${r.wpm} Wörter pro Minute ist eher Überfliegen als Lesen.</b> Dieser Durchgang zählt nicht für den Schnitt.` : r.slow ? `<b>Unter ${R.SLOW_WPM} Wörtern pro Minute lief die Uhr wohl in einer Pause weiter.</b> Dieser Durchgang zählt nicht für den Schnitt.` : 'Nur dein eigener Verlauf zählt. Einzelne Tage schwanken, darum der 7-Tage-Schnitt.'}</p>
     </div>
+    ${r.wpm && !r.skim && !r.slow ? scaleCard('leise', r.wpm) : ''}
     ${curveCard()}
     ${l.qs.map((q, qi) => l.answers[qi] === q.a ? '' : `<div class="fb bad"><b>${q.f}</b><p>Richtig: ${q.o[q.a]}</p></div>`).join('')}
     <div class="card"><h2>Begriffe aus dem Text</h2>
@@ -814,6 +821,7 @@ function loudResultView(l) {
       <p class="small mute">Stocker heute: ${r.gaps} ${r.gaps === 1 ? 'Pause' : 'Pausen'} über 1 Sekunde, ${r.repeats} ${r.repeats === 1 ? 'Wort' : 'Wörter'} doppelt gesagt.</p>
       ${r.counts ? '' : `<p class="small"><b>Unter ${A.MIN_SECONDS} Sekunden, zählt nicht für die Kurve.</b></p>`}
     </div>
+    ${scaleCard('laut', r.cwpm)}
     <div class="card"><b class="small">Was die App gehört hat</b>
       <p class="small mute">${wrong.size ? 'Markiert: ausgelassen oder anders gehört. Manchmal verhört sich auch die App, im Zweifel hör dich an.' : 'Alles richtig erkannt.'}</p>
       ${audioTag}
@@ -835,6 +843,53 @@ function finishLoud() {
   l.words = countWords(l.rest);
   l.phase = 'lautErg';
   render(); window.scrollTo(0, 0);
+}
+
+// Your number on the scale: 7-day average, or the last run when the week was empty.
+function scaleValue(art) {
+  const rd = readingState(), key = art === 'laut' ? 'cwpm' : 'wpm';
+  const runs = ((art === 'laut' ? rd.laut : rd.runs) || []).filter(r => R.isReal(r, key));
+  return R.avg7(runs, today(), key) ?? runs[runs.length - 1]?.[key] ?? null;
+}
+
+function scaleCard(art, wpm = scaleValue(art)) {
+  const { ab, max, mittel } = R.SKALA[art];
+  const e = wpm ? R.einstufen(art, wpm) : null;
+  const pos = v => Math.min(100, v / max * 100);
+  return `
+    <div class="card">
+      <span class="mute small">${art === 'laut' ? 'Laut vorlesen · richtige Wörter pro Minute' : 'Leise lesen · Wörter pro Minute'}</span>
+      <h2>${e ? `${wpm}: ${e.name}` : 'Noch keine Messung'}</h2>
+      <div class="scale" role="img" aria-label="${e ? `${wpm} Wörter pro Minute, Stufe ${e.name}` : 'Skala ohne Messwert'}">
+        ${e ? `<b class="scalepin" style="left:${pos(wpm)}%"></b>` : ''}
+        <div class="scalebar">${ab.map((v, i) => `<i class="s${i}" style="flex:${(ab[i + 1] ?? max) - v}"></i>`).join('')}</div>
+        <div class="scaleticks">${ab.slice(1).map(v => `<span style="left:${pos(v)}%">${v}</span>`).join('')}</div>
+      </div>
+      <ul class="legend">${R.STUFEN.map((n, i) => `<li class="${e?.stufe === i ? 'here' : ''}"><span class="dot s${i}"></span>${n}${e?.stufe === i ? ' <span class="tag">du</span>' : ''}<span class="min">${i === 0 ? `unter ${ab[1]}` : i === ab.length - 1 ? `ab ${ab[i]}` : `${ab[i]} bis ${ab[i + 1] - 1}`}</span></li>`).join('')}</ul>
+      <p class="small mute">Durchschnitt: etwa ${mittel}.${e?.ziel ? ` <b>Dein nächstes Ziel: ${e.ziel}.</b>` : ''}</p>
+    </div>`;
+}
+
+function skala() {
+  return `
+    <div class="bar"><button class="icon-btn" data-go="${state.current ? 'runde' : 'home'}">‹ Zurück</button><span></span></div>
+    <h1>Dein Lesetempo</h1>
+    <p class="mute">Schnitt deiner letzten 7 Tage.</p>
+    ${scaleCard('leise')}
+    ${scaleCard('laut')}
+    ${curveCard()}
+    <div class="card tipcard"><b class="small">So liest du die Skala</b>
+      <ul class="bridges">
+        <li><b>Verstehen geht vor Tempo.</b> Eine hohe Stufe bringt nur etwas, wenn du auch die meisten Fragen richtig hast.</li>
+        <li><b>Laut ist schneller nicht immer besser.</b> Ab etwa 170 bist du schnell genug. Auf der Bühne wirkt ruhiger souveräner.</li>
+        <li><b>Verglichen wird mit Muttersprachlern.</b> In einer Zweitsprache liest man langsamer, das ist normal. Wichtig ist, dass deine Kurve steigt.</li>
+      </ul></div>
+    <div class="card"><b class="small">Woher die Zahlen kommen</b>
+      <p class="small">Leise: Auswertung von 190 Studien. Durchschnitt 238 bei Sachtexten, die meisten Erwachsenen liegen zwischen 175 und 300.</p>
+      <p class="small">Laut: deutsche Leser von 18 bis 35 Jahren. Durchschnitt 179, untere Normalgrenze 142. Unsere Texte haben längere Wörter, darum liegt die Skala etwa 9 % tiefer.</p>
+      <p class="small mute">"Gut" und "Sehr gut" gibt es in den Studien nicht. Diese Grenzen sind aus der Streuung abgeleitet.</p>
+      <ul class="small"><li><a href="https://doi.org/10.1016/j.jml.2019.104047" target="_blank" rel="noopener">Brysbaert 2019, Journal of Memory and Language</a></li>
+      <li><a href="https://doi.org/10.1167/iovs.11-8284" target="_blank" rel="noopener">Trauzettel-Klosinski und Dietz 2012, IReST</a></li></ul></div>`;
 }
 
 // 7-day average as a line. One measure per chart, so silent and aloud are never mixed up.
@@ -868,7 +923,7 @@ function curveCard() {
   };
   const leise = one('Leise', 'Tempo mal Trefferquote.', R.curve(rd.runs, today()));
   const laut = one('Laut', 'Richtig gelesene Wörter pro Minute.', R.curve(rd.laut || [], today(), 'cwpm'));
-  return leise || laut ? `<div class="card"><h2>Dein Lesetempo</h2><p class="small mute">Schnitt der letzten 7 Tage, Wörter pro Minute. Tipp auf die Kurve für einzelne Tage.</p>${leise}${laut}</div>` : '';
+  return leise || laut ? `<div class="card"><h2>Dein Verlauf</h2><p class="small mute">Schnitt der letzten 7 Tage, Wörter pro Minute. Tipp auf die Kurve für einzelne Tage.</p>${leise}${laut}</div>` : '';
 }
 
 /* ---------- teleprompter ---------- */
@@ -1291,9 +1346,10 @@ const actions = {
   talkDone() { finishTalk(); },
   talkAgain() { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); },
   readStart() { startRead(!!state.current); },
-  readGo() { if (!lese.words) { lese.phase = 'fragen'; render(); window.scrollTo(0, 0); return; } lese.phase = 'read'; lese.startedAt = Date.now(); render(); window.scrollTo(0, 0); },
-  loudGo() { const o = lese.laut; Object.assign(o, { frames: [], text: '', srError: null, result: null }); startAudio(o, { screen: 'lesen', onStart: () => { lese.phase = 'laut'; }, onReady: finishLoud }); },
+  readGo() { if (!lese.words) { lese.phase = 'fragen'; render(); window.scrollTo(0, 0); return; } lese.phase = 'read'; lese.startedAt = Date.now(); keepAwake(true); render(); window.scrollTo(0, 0); },
+  loudGo() { keepAwake(true); const o = lese.laut; Object.assign(o, { frames: [], text: '', srError: null, result: null }); startAudio(o, { screen: 'lesen', onStart: () => { lese.phase = 'laut'; }, onReady: finishLoud }); },
   loudStop() { stopAudio(false); },
+  skala() { show('skala'); },
   scrollStart() { startScroll(); },
   scrollPause() { scroller.paused = !scroller.paused; document.getElementById('promptPause').textContent = scroller.paused ? 'Weiter' : 'Pause'; },
   scrollSlower() { setScrollTempo(-A.SCROLL_STEP); },
@@ -1526,7 +1582,12 @@ if ('serviceWorker' in navigator) {
 }
 
 document.addEventListener('visibilitychange', () => {
+  // Time in another app or with the screen locked is not reading time.
+  if (screen === 'lesen' && lese?.phase === 'read') {
+    if (document.visibilityState === 'hidden') lese.awayAt = Date.now();
+    else if (lese.awayAt) { lese.startedAt += Date.now() - lese.awayAt; lese.awayAt = 0; }
+  }
   // iOS drops the wake lock when the app goes to the background; ask again on return.
-  if (document.visibilityState === 'visible' && (state.current || screen === 'tempo')) keepAwake(true);
+  if (document.visibilityState === 'visible' && (state.current || screen === 'tempo' || screen === 'lesen')) keepAwake(true);
   if (document.visibilityState === 'visible') autoSync();
 });

@@ -85,3 +85,19 @@ Deno.test('every long text is complete and sourced', () => {
     assertEquals(/—/.test(t.titel), false, t.id);
   }
 });
+
+Deno.test('a run with a break in it is left out, reading aloud may be slow', () => {
+  assertEquals(R.result(1133, 1714, 8, 8).slow, true);
+  assertEquals(R.tempo([{ wpm: 40 }]), R.DEFAULT_WPM);
+  assertEquals(R.avg7([{ date: '2026-12-15', wpm: 40, eff: 40 }], '2026-12-15'), null);
+  assertEquals(R.avg7([{ date: '2026-12-15', wpm: 55, cwpm: 50 }], '2026-12-15', 'cwpm'), 50);
+});
+
+Deno.test('scale: limits belong to the higher step, goals stay close', () => {
+  assertEquals([0, 129, 130, 175, 249, 250, 300, 480].map(v => R.einstufen('leise', v).stufe), [0, 0, 1, 2, 2, 3, 4, 4]);
+  assertEquals(R.einstufen('laut', 164).name, 'Durchschnitt');
+  assertEquals(R.einstufen('laut', 53).ziel, 60);
+  assertEquals(R.einstufen('laut', 137).ziel, 140);
+  assertEquals(R.einstufen('laut', 200).ziel, null);
+  for (const s of Object.values(R.SKALA)) assertEquals(s.ab.length, R.STUFEN.length);
+});
