@@ -679,9 +679,21 @@ function startRead(fromRound) {
   const all = R.sections(text), k = R.pickSections(text, wpm);
   const secs = R.chosen(text, k), qs = secs.flatMap(a => a.fragen);
   lese = { fromRound, text, wpm, k, total: all.length, secs, qs, words: countWords(secs), rest: secs,
-           laut: isLoudDay(today()) && !loudDone() ? { length: A.LOUD_SECONDS, part: A.loudPart(secs), frames: [], text: '', srError: null, audioUrl: null, result: null } : null,
            order: qs.map(q => D.shuffle(q.o.map((_, i) => i))), phase: 'intro', startedAt: 0, seconds: 0, answers: qs.map(() => null), result: null };
+  // The day only suggests a mode; the picker on the start page can always change it.
+  setReadMode(isLoudDay(today()) && !loudDone() ? 'laut' : 'leise');
   show('lesen');
+}
+
+const READ_MODES = {
+  leise: ['Leise lesen', 'Misst Tempo und Verständnis, etwa 7 Minuten'],
+  laut: ['Laut vorlesen', 'Misst 1 Minute laut, danach leise weiter'],
+  scroll: ['Auto-Scroll', 'Tempo-Training, 3 Minuten, ohne Messung'],
+};
+
+function setReadMode(mode) {
+  lese.mode = mode;
+  lese.laut = mode === 'laut' ? { length: A.LOUD_SECONDS, part: A.loudPart(lese.secs), frames: [], text: '', srError: null, audioUrl: null, result: null } : null;
 }
 
 function lesen() {
@@ -689,21 +701,31 @@ function lesen() {
   const back = `<button class="icon-btn" data-action="readQuit">${l.fromRound && state.current ? '‹ Runde' : '‹ Start'}</button>`;
   const measured = readingState().runs.some(r => r.wpm > 0 && !r.skim);
 
-  if (l.phase === 'intro') return `
-    <div class="bar">${back}<span class="mute small">${THEMEN[t.thema]}</span></div>
+  if (l.phase === 'intro') {
+    const sc = l.mode === 'scroll' ? scrollText() : null;
+    const tips = {
+      laut: `<li><b>Erst 1 Minute laut.</b> Die App hört mit und zählt die richtig gelesenen Wörter. Lies deutlich und ruhig, nicht auf Tempo.</li>
+        <li><b>Dann liest du leise weiter,</b> in deinem normalen Tempo.</li>`,
+      leise: `<li><b>Lies in deinem normalen Tempo,</b> so dass du alles verstehst. Die Zeit läuft ab "Start".</li>`,
+      scroll: `<li><b>Lies laut mit.</b> Der Text läuft etwas schneller als dein Tempo.</li>
+        <li><b>Plus und Minus</b> ändern das Tempo. Tipp auf den Text für eine Pause.</li>`,
+    };
+    return `
+    <div class="bar">${back}<span class="mute small">${THEMEN[(sc || t).thema]}</span></div>
     <h1>Lese-Check</h1>
-    <div class="card"><span class="mute small">${l.words} Wörter · ${l.total > 1 ? `${l.k} von ${l.total} Teilen` : 'Kurztext'}</span><h2>${t.titel}</h2>
-      <p class="small mute">${measured ? `Passend zu deinem Tempo von ${l.wpm} Wörtern pro Minute sind das etwa ${R.READ_MINUTES} Minuten.` : `Startwert ${l.wpm} Wörter pro Minute. Ab jetzt passt sich die Länge deinem echten Tempo an.`}</p></div>
+    <div class="opts col" role="group" aria-label="Wie willst du lesen?">
+      ${Object.entries(READ_MODES).map(([id, [name, note]]) => `<button class="opt ${l.mode === id ? 'picked' : ''}" data-mode="${id}" aria-pressed="${l.mode === id}">${name}<span class="optnote">${note}</span></button>`).join('')}
+    </div>
+    ${sc ? `<div class="card"><span class="mute small">${readingState().done.includes(sc.id) ? 'Den Text kennst du schon' : 'Kurztext'} · Start mit ${A.scrollTempo(readingState().laut, R.tempo(readingState().runs))} Wörtern pro Minute</span><h2>${sc.titel}</h2></div>`
+    : `<div class="card"><span class="mute small">${l.words} Wörter · ${l.total > 1 ? `${l.k} von ${l.total} Teilen` : 'Kurztext'}</span><h2>${t.titel}</h2>
+      <p class="small mute">${measured ? `Passend zu deinem Tempo von ${l.wpm} Wörtern pro Minute sind das etwa ${R.READ_MINUTES} Minuten.` : `Startwert ${l.wpm} Wörter pro Minute. Ab jetzt passt sich die Länge deinem echten Tempo an.`}</p></div>`}
     <div class="card tipcard"><b class="small">So geht's</b>
-      <ul class="bridges">
-        ${l.laut ? `<li><b>Heute erst 1 Minute laut.</b> Die App hört mit und zählt die richtig gelesenen Wörter. Lies deutlich und ruhig, nicht auf Tempo.</li>
-        <li><b>Dann liest du leise weiter,</b> in deinem normalen Tempo.</li>` : `<li><b>Lies in deinem normalen Tempo,</b> so dass du alles verstehst. Die Zeit läuft ab "Start".</li>`}
-        <li><b>Danach kommen ${l.qs.length} Fragen.</b> Gezählt wird Tempo mal Trefferquote. Überfliegen bringt also nichts.</li>
-        <li><b>Zum Schluss</b> fasst du den Text in der Sprech-Challenge mündlich zusammen.</li>
+      <ul class="bridges">${tips[l.mode]}
+        ${sc ? '' : `<li><b>Danach kommen ${l.qs.length} Fragen.</b> Gezählt wird Tempo mal Trefferquote. Überfliegen bringt also nichts.</li>
+        <li><b>Zum Schluss</b> fasst du den Text in der Sprech-Challenge mündlich zusammen.</li>`}
       </ul></div>
-    ${l.laut ? `<button class="btn" data-action="loudGo">Laut vorlesen starten</button>
-    <button class="btn ghost" data-action="loudSkip">Geht gerade nicht, heute nur leise</button>`
-      : '<button class="btn" data-action="readGo">Start</button>'}`;
+    <button class="btn" data-action="${{ leise: 'readGo', laut: 'loudGo', scroll: 'scrollStart' }[l.mode]}">${{ leise: 'Start', laut: 'Laut vorlesen starten', scroll: 'Auto-Scroll starten' }[l.mode]}</button>`;
+  }
 
   if (l.phase === 'laut') return `
     <div class="loudbar"><button class="icon-btn" data-action="readQuit">Abbrechen</button>
@@ -874,7 +896,7 @@ function tempo() {
     <h1>Gut mitgelesen!</h1>
     <p class="mute">${Math.round(s.pos)} Wörter, am Ende mit Tempo ${s.wpm}.</p>
     <div class="card tipcard"><p class="small">Das ist Training, hier wird nichts gemessen. Bist du gut mitgekommen, stell beim nächsten Mal mit "+" etwas schneller.</p></div>
-    <button class="btn" data-action="scrollNext">Weiter</button>
+    <button class="btn" data-action="scrollNext">${s.toCheck ? 'Zurück zum Lese-Check' : 'Weiter'}</button>
     <button class="btn ghost" data-action="scrollStart">Nochmal</button>`;
   return `
     <div class="prompter" data-action="scrollPause">
@@ -893,9 +915,11 @@ function tempo() {
 
 function startScroll() {
   const text = scrollText(), b = state.current?.blocks[state.current.index];
-  const left = b ? b.minutes * 60 - (Date.now() - state.current.blockStartedAt) / 1000 : 180;
+  // Started from the reading check: go back there, so a measured reading can follow.
+  const toCheck = screen === 'lesen' || (screen === 'tempo' && scroller?.toCheck);
+  const left = b?.id === 'autoscroll' ? b.minutes * 60 - (Date.now() - state.current.blockStartedAt) / 1000 : 180;
   stopScroll();
-  scroller = { text, wpm: A.scrollTempo(readingState().laut, R.tempo(readingState().runs)), total: countWords(R.sections(text)),
+  scroller = { text, toCheck, wpm: A.scrollTempo(readingState().laut, R.tempo(readingState().runs)), total: countWords(R.sections(text)),
                seconds: Math.max(60, left), used: 0, pos: 0, wait: 3, paused: false, phase: 'lauf', raf: 0, last: 0 };
   show('tempo');
   keepAwake(true);
@@ -1268,13 +1292,13 @@ const actions = {
   readGo() { if (!lese.words) { lese.phase = 'fragen'; render(); window.scrollTo(0, 0); return; } lese.phase = 'read'; lese.startedAt = Date.now(); render(); window.scrollTo(0, 0); },
   loudGo() { const o = lese.laut; Object.assign(o, { frames: [], text: '', srError: null, result: null }); startAudio(o, { screen: 'lesen', onStart: () => { lese.phase = 'laut'; }, onReady: finishLoud }); },
   loudStop() { stopAudio(false); },
-  loudSkip() { lese.laut = null; actions.readGo(); },
   scrollStart() { startScroll(); },
   scrollPause() { scroller.paused = !scroller.paused; document.getElementById('promptPause').textContent = scroller.paused ? 'Weiter' : 'Pause'; },
   scrollSlower() { setScrollTempo(-A.SCROLL_STEP); },
   scrollFaster() { setScrollTempo(A.SCROLL_STEP); },
   scrollEnd() { endScroll(); },
   scrollNext() {
+    if (scroller.toCheck && lese) { setReadMode(isLoudDay(today()) && !loudDone() ? 'laut' : 'leise'); show('lesen'); return; }
     const inBlock = state.current?.blocks[state.current.index]?.id === 'autoscroll';
     show(state.current ? 'runde' : 'home');
     if (inBlock) actions.done();
@@ -1423,7 +1447,7 @@ const actions = {
 
 $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-len],[data-ans]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-len],[data-ans],[data-mode]');
   if (!el) return;
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
@@ -1432,6 +1456,7 @@ $app.addEventListener('click', e => {
   else if (el.dataset.chip) { drill.prep.picked.push(+el.dataset.chip); render(); }
   else if (el.dataset.unpick) { drill.prep.picked.splice(+el.dataset.unpick, 1); render(); }
   else if (el.dataset.min) { pickedMinutes = Number(el.dataset.min); render(); }
+  else if (el.dataset.mode) { setReadMode(el.dataset.mode); render(); }
   else if (el.dataset.len) { talk.length = Number(el.dataset.len); render(); }
   else if (el.dataset.ans) { const [q, o] = el.dataset.ans.split('-').map(Number); lese.answers[q] = o; render(); }
   else actions[el.dataset.action]?.();

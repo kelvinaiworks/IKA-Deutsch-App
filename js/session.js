@@ -76,7 +76,7 @@ export function buildRound(minutes, opts = {}) {
       b.title = leise ? 'Lese-Check: leise lesen' : 'Lese-Check: laut und leise';
       b.text = leise
         ? 'Etwa 7 Minuten lesen, so lang wie dein Tempo es braucht. Danach Fragen, dann fasst du den Text mündlich zusammen.'
-        : 'Eine Minute laut vorlesen, die App hört mit. Dann liest du denselben Text leise zu Ende. Danach Fragen und deine Zusammenfassung.';
+        : 'Eine Minute laut vorlesen, die App hört mit. Dann liest du denselben Text leise zu Ende. Danach Fragen und deine Zusammenfassung. Du kannst auch nur leise lesen.';
     }
     return b;
   });
