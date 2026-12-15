@@ -5,21 +5,21 @@ import { WORLDS } from '../js/game.js';
 // Deterministic rng for repeatable shuffles.
 const seeded = (seed = 1) => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-Deno.test('content: every world 1-3 level exists, enough items, last level is the mix', () => {
-  for (const wid of ['w1', 'w2', 'w3']) {
-    const w = WORLDS.find(x => x.id === wid);
+Deno.test('content: every level of all 6 worlds exists, enough items, worlds 1-3 end with the mix', () => {
+  for (const w of WORLDS) {
+    const wid = w.id;
     const levels = D.CONTENT[wid];
     assertEquals(levels.length, w.levels.length, `${wid}: level count`);
     levels.forEach((lv, li) => {
       assert(lv.rule && lv.tip, `${wid}-${li + 1}: rule and tip`);
-      if (li === levels.length - 1) assert(lv.mix, `${wid}: last level is the mix`);
+      if (w.focus && li === levels.length - 1) assert(lv.mix, `${wid}: last level is the mix`);
       else assert(lv.items.length >= 10, `${wid}-${li + 1}: at least 10 items`);
     });
   }
 });
 
 Deno.test('content: every item is well formed', () => {
-  for (const wid of ['w1', 'w2', 'w3']) {
+  for (const wid of WORLDS.map(w => w.id)) {
     for (const it of D.worldItems(wid)) {
       const where = `${it.id}: ${it.s || it.start}`;
       assert(it.e, `${where}: explanation`);
@@ -139,4 +139,15 @@ Deno.test('free training: weak items first in the mix, endless extension', async
   assertEquals(D.isOver(run), true);
   run = D.extendRun(run, D.freeItems({}));
   assertEquals([D.isOver(run), run.items.length, D.score(run).right], [false, 40, 20]);
+});
+
+Deno.test('worlds 4-6: short options are not always in the same spot, placement stays on worlds 1-3', () => {
+  for (const wid of ['w4', 'w5', 'w6']) {
+    const short = D.worldItems(wid).filter(it => it.t === 'c' && it.o.every(o => o.length <= 6));
+    const firstRight = short.filter(it => it.o[0] === it.a).length;
+    assert(firstRight < short.length * 0.7, `${wid}: answer first in ${firstRight} of ${short.length}`);
+  }
+  const items = D.placementItems();
+  assertEquals(items.length, 21);
+  assert(items.every(it => it.wi <= 2));
 });

@@ -51,6 +51,9 @@ export const BOSS_THEMEN = {
   w1: { text: 'Beschreibe dein Büro oder deinen Arbeitsplatz. Nenne mindestens fünf Dinge mit Artikel.', tip: 'Der Schreibtisch, die Lampe, das Fenster... Achte auf der, die, das.' },
   w2: { text: 'Erzähle, wem du diese Woche geholfen hast, mit wem du gesprochen hast und wofür du dankbar bist.', tip: 'helfen, sprechen mit, danken: alles Dativ. Achte auf dem und der.' },
   w3: { text: 'Erkläre, warum du Deutsch übst, und was du erreichen willst, wenn du fertig bist.', tip: 'weil, dass, wenn: Verb ans Ende. Danach: Verb, Komma, Verb.' },
+  w4: { text: 'Erzähle, was du im letzten Jahr erreicht hast und was du heute anders machen würdest.', tip: 'Perfekt für das Erreichte (ich habe, ich bin), würde und hätte für das Andere.' },
+  w5: { text: 'Erkläre einem neuen Kunden, wie du arbeitest. Nutze dabei mindestens drei feste Paare wie eine Analyse durchführen oder einen Termin vereinbaren.', tip: 'Statt machen und gut: durchführen, erstellen, überzeugend, solide.' },
+  w6: { text: 'Beantworte die Frage: Warum sollte ein Kunde mit dir zusammenarbeiten? Nutze PREP und drei Gründe.', tip: 'Punkt, drei Gründe, ein Beispiel, Punkt. Pause statt ähm.' },
 };
 
 // One topic per day, rotating through all situations; "anderes Thema" moves on.

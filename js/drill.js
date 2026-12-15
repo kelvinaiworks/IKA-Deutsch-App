@@ -9,12 +9,15 @@ import { WORLDS, levelKey } from './game.js';
 import W1 from './content/w1.js';
 import W2 from './content/w2.js';
 import W3 from './content/w3.js';
+import W4 from './content/w4.js';
+import W5 from './content/w5.js';
+import W6 from './content/w6.js';
 
-export const CONTENT = { w1: W1, w2: W2, w3: W3 };
+export const CONTENT = { w1: W1, w2: W2, w3: W3, w4: W4, w5: W5, w6: W6 };
 export const PASS = 0.8;          // levels, boss and placement: 80 % right on the first try
 export const MIX_SIZE = 12;       // "Gemischtes Training"
 export const BOSS_SIZE = 15;
-export const TEST_PER_WORLD = 7;  // placement test: 7 items per world with content
+export const TEST_PER_WORLD = 7;  // placement test: 7 items per focus world (worlds 1-3, the weak spots)
 export const TEST_KNOWN = 6;      // 6 of 7 right = this world sits
 
 export const hasContent = wi => !!CONTENT[WORLDS[wi]?.id];
@@ -67,11 +70,11 @@ export function bossItems(wi, rng = Math.random) {
   return shuffle(out, rng);
 }
 
-// One item from each of the first 7 levels of every world with content. Fixed picks, mixed order.
+// One item from each of the first 7 levels of every focus world (1-3). Worlds 4-6 open one by one. Fixed picks, mixed order.
 export function placementItems(rng = Math.random) {
   const out = [];
   WORLDS.forEach((w, wi) => {
-    if (!hasContent(wi)) return;
+    if (!w.focus || !hasContent(wi)) return;
     const all = worldItems(w.id);
     for (let li = 0; li < TEST_PER_WORLD; li++) {
       const lv = all.filter(it => it.li === li);
