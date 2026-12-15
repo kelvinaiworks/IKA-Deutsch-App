@@ -1,27 +1,47 @@
-// Decides whether today's reminder goes out and what it says. Pure functions, tested with Deno.
-// The GitHub job in IKA-Deutsch-Daten runs send.js at fixed UTC times; this file maps them to
-// Berlin time, so summer and winter time both land on the same local minute.
+// Decides whether a reminder goes out now and what it says. Pure functions, tested with Deno.
+// The GitHub job in IKA-Deutsch-Daten runs send.js once an hour. Kelvin picks the hours in the
+// app (push.json: zeiten.morgen / zeiten.abend, null = off). A small log file remembers what was
+// already handled today, so a late or doubled GitHub run never sends twice.
 
 import { streakInfo } from '../../js/game.js';
 
-export const SLOTS = { '07:55': 'morgen', '19:55': 'abend' };
+export const DEFAULT_ZEITEN = { morgen: 8, abend: 20 };
+export const LATE_HOURS = 3;  // a run up to 3 hours late still sends; later it would be pointless
+export const KEEP_DAYS = 7;
 
-// Berlin date and HH:MM for a moment in time.
+// Berlin date and hour for a moment in time.
 export function berlin(date) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
   }).formatToParts(date).map(x => [x.type, x.value]));
-  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: +p.hour };
 }
 
-// "55 5 * * *" plus the real start time -> 'morgen', 'abend' or null.
-// Uses the planned time, not the start time: GitHub often starts late, and a late run of the
-// wrong cron line must not send a second message.
-export function slotFor(schedule, now) {
-  const m = /^(\d+) (\d+) /.exec(schedule || '');
-  if (!m) return null;
-  const planned = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), +m[2], +m[1]));
-  return SLOTS[berlin(planned).time] || null;
+const validHour = h => Number.isInteger(h) && h >= 0 && h <= 23;
+
+export function zeitenOf(push) {
+  const z = { ...DEFAULT_ZEITEN, ...(push?.zeiten || {}) };
+  return { morgen: validHour(z.morgen) ? z.morgen : null, abend: validHour(z.abend) ? z.abend : null };
+}
+
+// The slot that is due now and not yet handled today, or null.
+export function dueSlot(zeiten, log, now) {
+  const { date, hour } = berlin(now);
+  const done = log[date] || [];
+  for (const slot of ['abend', 'morgen']) {
+    const h = zeiten[slot];
+    if (h === null || done.includes(slot)) continue;
+    if (hour >= h && hour < h + LATE_HOURS) return slot;
+  }
+  return null;
+}
+
+// Marks a slot as handled (sent or not needed) and drops days older than a week.
+export function markDone(log, slot, now) {
+  const { date } = berlin(now);
+  const out = { ...log, [date]: [...(log[date] || []), slot] };
+  const keep = Object.keys(out).sort().slice(-KEEP_DAYS);
+  return Object.fromEntries(keep.map(d => [d, out[d]]));
 }
 
 // Returns null when no message is needed (already practiced today).

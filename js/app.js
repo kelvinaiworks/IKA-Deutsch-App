@@ -55,6 +55,24 @@ const VAPID_PUBLIC = 'BAR6n25F1UOKuFZbMiPPeUmqLYkDDLrukvkk1qAPBH_SQkDliVG9e-6RNZ
 const pushReady = () => 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
 const b64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 
+const pushZeiten = () => ({ morgen: 8, abend: 20, ...(sync.pushZeiten || {}) });
+
+function hourSelect(slot, label, hours) {
+  const cur = pushZeiten()[slot];
+  return `<label class="small" style="display:flex;justify-content:space-between;align-items:center;margin:8px 0">${label}
+    <select data-zeit="${slot}" style="font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:transparent">
+      ${hours.map(h => `<option value="${h}" ${h === cur ? 'selected' : ''}>${h} Uhr</option>`).join('')}
+      <option value="" ${cur === null ? 'selected' : ''}>aus</option>
+    </select></label>`;
+}
+
+// Sends the current push address plus the chosen hours to GitHub (push.json).
+async function sendPush(sub) {
+  const r = await Y.savePush(sub.toJSON(), pushZeiten(), sync.token);
+  if (r.ok) { sync = { ...sync, pushEndpoint: sub.endpoint }; Y.saveSync(sync); }
+  return r;
+}
+
 function pushCard() {
   let body;
   if (!standalone || !pushReady()) body = '<p class="small mute">Mitteilungen gehen nur in der App vom Home-Bildschirm, nicht in Safari.</p>';
@@ -62,11 +80,13 @@ function pushCard() {
   else if (Notification.permission === 'denied') body = '<p class="small"><span class="skip">Mitteilungen sind blockiert.</span> In den iPhone-Einstellungen unter Mitteilungen die App "Deutsch" erlauben, dann hier neu verbinden.</p><button class="btn ghost" data-action="pushOn">Neu verbinden</button>';
   else if (sync.pushAt && Notification.permission === 'granted') body = `
     <p class="small"><span class="ok">✓ An</span> seit ${timeText(sync.pushAt)}</p>
-    <p class="small mute">Gegen 8 Uhr und gegen 20 Uhr, aber nur, wenn du an dem Tag noch nicht geübt hast. Die Uhrzeit kann sich um bis zu 30 Minuten verschieben.</p>
+    ${hourSelect('morgen', 'Morgens', [5, 6, 7, 8, 9, 10, 11, 12])}
+    ${hourSelect('abend', 'Abends', [16, 17, 18, 19, 20, 21, 22])}
+    <p class="small mute">Nur, wenn du an dem Tag noch nicht geübt hast. Die Mitteilung kann bis zu 30 Minuten später kommen.</p>
     <button class="btn" data-action="pushTest">Test-Mitteilung</button>
     <button class="btn ghost" data-action="pushOn">Neu verbinden</button>`;
   else body = `
-    <p class="small mute">Gegen 8 Uhr eine Erinnerung, gegen 20 Uhr eine zweite, wenn deine Streak in Gefahr ist. Hast du schon geübt, kommt nichts.</p>
+    <p class="small mute">Morgens eine Erinnerung, abends eine zweite, wenn deine Streak in Gefahr ist. Die Uhrzeiten stellst du danach hier ein. Hast du schon geübt, kommt nichts.</p>
     <button class="btn" data-action="pushOn">Mitteilungen erlauben</button>`;
   return `<div class="card"><h2>Erinnerung</h2>${body}</div>`;
 }
@@ -1158,9 +1178,9 @@ const actions = {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription()
         || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUBLIC) });
-      const r = await Y.savePush(sub.toJSON(), sync.token);
+      const r = await sendPush(sub);
       if (!r.ok) { toast(r.error); return; }
-      sync = { ...sync, pushAt: Date.now(), pushEndpoint: sub.endpoint }; Y.saveSync(sync);
+      sync = { ...sync, pushAt: Date.now() }; Y.saveSync(sync);
       render(); toast('Erinnerungen sind an');
     } catch (err) { toast('Mitteilungen gingen nicht: ' + err.message); }
   },
@@ -1202,6 +1222,18 @@ $app.addEventListener('click', e => {
 });
 
 $app.addEventListener('change', async e => {
+  if (e.target.dataset.zeit) {
+    const v = e.target.value === '' ? null : Number(e.target.value);
+    sync = { ...sync, pushZeiten: { ...pushZeiten(), [e.target.dataset.zeit]: v } }; Y.saveSync(sync);
+    try {
+      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+      if (!sub) { toast('Bitte zuerst Mitteilungen neu verbinden.'); return; }
+      const r = await sendPush(sub);
+      const z = pushZeiten();
+      toast(r.ok ? `Gespeichert: morgens ${z.morgen === null ? 'aus' : z.morgen + ' Uhr'}, abends ${z.abend === null ? 'aus' : z.abend + ' Uhr'}` : r.error);
+    } catch (err) { toast(err.message); }
+    return;
+  }
   if (e.target.id !== 'importIn') return;
   const f = e.target.files[0]; if (!f) return;
   try {
@@ -1232,9 +1264,7 @@ window.addEventListener('online', () => autoSync());
   try {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     if (!sub) { sync = { ...sync, pushAt: null }; Y.saveSync(sync); return; }
-    if (sub.endpoint !== sync.pushEndpoint && (await Y.savePush(sub.toJSON(), sync.token)).ok) {
-      sync = { ...sync, pushEndpoint: sub.endpoint }; Y.saveSync(sync);
-    }
+    if (sub.endpoint !== sync.pushEndpoint) await sendPush(sub);
   } catch (_) {}
 })();
 

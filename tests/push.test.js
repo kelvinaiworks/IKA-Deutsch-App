@@ -1,24 +1,33 @@
 import { assert, assertEquals } from 'jsr:@std/assert@1';
-import { berlin, slotFor, message } from '../tools/push/lib.js';
+import { berlin, dueSlot, markDone, message, zeitenOf } from '../tools/push/lib.js';
 
 const round = (date, seconds) => ({ date, minutes: 15, blocks: [{ id: 'x', minutes: 15, seconds, done: true }] });
 
-Deno.test('cron lines map to 7:55 and 19:55 Berlin in winter and summer, nothing else', () => {
-  const winter = new Date('2026-12-15T07:20:00Z'); // started 25 minutes late
-  assertEquals(slotFor('55 6 * * *', winter), 'morgen');
-  assertEquals(slotFor('55 5 * * *', winter), null);   // that line is for summer
-  assertEquals(slotFor('55 18 * * *', winter), 'abend');
-  assertEquals(slotFor('55 17 * * *', winter), null);
-  const summer = new Date('2027-07-01T06:10:00Z');
-  assertEquals(slotFor('55 5 * * *', summer), 'morgen');
-  assertEquals(slotFor('55 6 * * *', summer), null);
-  assertEquals(slotFor('55 17 * * *', summer), 'abend');
-  assertEquals(slotFor('', summer), null);
+Deno.test('hours from the app, late runs still send, nothing twice, off means off', () => {
+  const z = zeitenOf({ zeiten: { morgen: 7, abend: null } });
+  assertEquals(z, { morgen: 7, abend: null });
+  assertEquals(zeitenOf({}), { morgen: 8, abend: 20 });
+  assertEquals(zeitenOf({ zeiten: { morgen: 25 } }).morgen, null);
+  const at = iso => new Date(iso);
+  // Winter: 06:05 UTC = 07:05 Berlin.
+  assertEquals(dueSlot(z, {}, at('2026-12-15T05:50:00Z')), null);          // 06:50 Berlin, too early
+  assertEquals(dueSlot(z, {}, at('2026-12-15T06:05:00Z')), 'morgen');
+  assertEquals(dueSlot(z, {}, at('2026-12-15T08:40:00Z')), 'morgen');       // 2,5 h late still sends
+  assertEquals(dueSlot(z, {}, at('2026-12-15T09:05:00Z')), null);           // 3 h late: dropped
+  const log = markDone({}, 'morgen', at('2026-12-15T06:05:00Z'));
+  assertEquals(dueSlot(z, log, at('2026-12-15T07:05:00Z')), null);          // already handled
+  assertEquals(dueSlot(z, log, at('2026-12-16T06:05:00Z')), 'morgen');      // next day again
+  // Summer: 05:05 UTC = 07:05 Berlin.
+  assertEquals(dueSlot(z, {}, at('2027-07-01T05:05:00Z')), 'morgen');
+  assertEquals(dueSlot({ morgen: 8, abend: 20 }, {}, at('2026-12-15T19:10:00Z')), 'abend');
+  let long = {};
+  for (let d = 1; d <= 10; d++) long = markDone(long, 'abend', at(`2026-12-${String(d).padStart(2, '0')}T19:00:00Z`));
+  assertEquals(Object.keys(long).length, 7);
 });
 
 Deno.test('Berlin date flips at local midnight, not UTC', () => {
   assertEquals(berlin(new Date('2026-12-15T23:30:00Z')).date, '2026-12-16');
-  assertEquals(berlin(new Date('2026-12-15T07:00:00Z')).time, '08:00');
+  assertEquals(berlin(new Date('2026-12-15T07:00:00Z')).hour, 8);
 });
 
 Deno.test('no message when today already counts, streak text otherwise', () => {

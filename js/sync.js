@@ -93,9 +93,10 @@ export function push(state, token, fetchFn = fetch, now = new Date()) {
 
 // The push subscription for the daily reminder. The GitHub job "Erinnerung" reads it from here.
 export const PUSH_FILE = 'push.json';
-export function savePush(subscription, token, fetchFn = fetch, now = new Date()) {
-  return putFile(PUSH_FILE, JSON.stringify({ savedAt: now.toISOString(), subscription }, null, 1),
-    'Mitteilungen erlaubt', token, fetchFn);
+// zeiten: { morgen: 8, abend: 20 }, full hours in Berlin time, null = off.
+export function savePush(subscription, zeiten, token, fetchFn = fetch, now = new Date()) {
+  return putFile(PUSH_FILE, JSON.stringify({ savedAt: now.toISOString(), zeiten, subscription }, null, 1),
+    `Erinnerung: morgens ${zeiten.morgen ?? 'aus'}, abends ${zeiten.abend ?? 'aus'}`, token, fetchFn);
 }
 
 // Reads stand.json back, e.g. on a new iPhone. Returns the parsed state.
