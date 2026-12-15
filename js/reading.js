@@ -10,7 +10,7 @@ export const DEFAULT_WPM = 150;
 
 export const words = text => text.split(/\s+/).filter(w => /[a-zäöüß0-9]/i.test(w));
 
-export function emptyReading() { return { done: [], runs: [] }; }
+export function emptyReading() { return { done: [], runs: [], laut: [] }; }
 
 // Next unread text. Topics take turns: the one read least so far comes first, ties by list order.
 export function nextText(texts, done = [], skip = 0) {
@@ -60,14 +60,26 @@ export function result(n, seconds, right, total) {
 export function recordRead(reading, run) {
   const r = reading || emptyReading();
   const done = r.done.includes(run.id) ? r.done : [...r.done, run.id];
-  return { done, runs: [...r.runs, run].slice(-KEEP_RUNS) };
+  return { ...r, done, runs: [...r.runs, run].slice(-KEEP_RUNS) };
 }
 
 // Average effective speed over the last 7 calendar days (single days swing too much).
-export function avg7(runs, today) {
+// key: 'eff' for silent reading, 'cwpm' for reading aloud.
+export function avg7(runs, today, key = 'eff') {
   const t = Date.parse(today);
-  const recent = runs.filter(r => (t - Date.parse(r.date)) / 86400000 < 7 && r.eff > 0 && !r.skim);
-  return recent.length ? Math.round(recent.reduce((s, r) => s + r.eff, 0) / recent.length) : null;
+  const recent = runs.filter(r => {
+    const days = (t - Date.parse(r.date)) / 86400000;
+    return days >= 0 && days < 7 && r[key] > 0 && !r.skim;
+  });
+  return recent.length ? Math.round(recent.reduce((s, r) => s + r[key], 0) / recent.length) : null;
+}
+
+// The curve: the 7-day average on every day that had a reading, within the last 60 days.
+export function curve(runs, today, key = 'eff', days = 60) {
+  const t = Date.parse(today);
+  const dates = [...new Set(runs.filter(r => r[key] > 0 && !r.skim).map(r => r.date))].sort();
+  return dates.filter(d => d <= today && (t - Date.parse(d)) / 86400000 < days)
+    .map(date => ({ date, wert: avg7(runs, date, key) }));
 }
 
 // Text read today, if any (the speaking challenge summarizes it).

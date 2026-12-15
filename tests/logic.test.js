@@ -40,10 +40,12 @@ Deno.test('snapMinutes rounds down and never below 5', () => {
   assertEquals([0, 4, 5, 12, 19, 25, 45].map(snapMinutes), [5, 5, 5, 10, 15, 20, 30]);
 });
 
-Deno.test('reading check is silent until reading aloud exists, and comes before speaking', () => {
+Deno.test('reading check alternates aloud and silent, and comes before speaking', () => {
   const a = buildRound(15, { date: '2026-12-14' }).blocks.find(b => b.id === 'lesen').variant;
   const b = buildRound(15, { date: '2026-12-15' }).blocks.find(b => b.id === 'lesen').variant;
-  assertEquals([a, b], ['leise', 'leise']);
+  assertEquals([a, b].sort(), ['laut', 'leise']);
+  const again = d => buildRound(15, { date: d, lautDone: true }).blocks.find(b => b.id === 'lesen').variant;
+  assertEquals([again('2026-12-14'), again('2026-12-15')], ['leise', 'leise']);
   const ids = buildRound(15, { date: '2026-12-14' }).blocks.map(x => x.id);
   assertEquals(ids.indexOf('lesen') < ids.indexOf('sprechen'), true);
   assertEquals(dayIndex('2026-01-01'), 0);

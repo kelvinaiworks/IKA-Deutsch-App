@@ -1,9 +1,6 @@
 // Builds the daily round from the minutes the user picked.
 // Pure functions only (no DOM), so the logic can be tested with Deno.
 
-// Reading aloud (odd days) is not built yet; until then every day is silent reading.
-export const LAUT_READY = false;
-
 export const TIME_OPTIONS = [5, 10, 15, 20, 30];
 
 // Fixed order inside a round: review first (forgetting is the biggest loss), then the rest.
@@ -47,9 +44,12 @@ export function dayIndex(dateStr) {
   return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(2026, 0, 1)) / 86400000);
 }
 
+// The reading check alternates: even day = all silent, odd day = one minute aloud first.
+export const isLoudDay = date => dayIndex(date) % 2 !== 0;
+
 /**
  * @param {number} minutes  chosen time (snapped to 5/10/15/20/30)
- * @param {{dueCards?: number|null, date?: string}} opts
+ * @param {{dueCards?: number|null, date?: string, lautDone?: boolean}} opts
  *        dueCards: number of review cards due; 0 means review is skipped and its time moves on.
  *                  null/undefined = unknown, keep the review block.
  * @returns {{minutes:number, date:string, blocks:Array<{id:string, minutes:number, title:string, short:string, text:string, task:number, variant?:string}>}}
@@ -66,17 +66,17 @@ export function buildRound(minutes, opts = {}) {
     plan.wiederholung = 0;
   }
 
-  // Reading check alternates: even day = silent reading + questions, odd day = reading aloud.
-  const leise = !LAUT_READY || dayIndex(date) % 2 === 0;
+  // Reading aloud is measured once a day; after that the reading check is silent again.
+  const leise = !isLoudDay(date) || !!opts.lautDone;
 
   const blocks = ORDER.filter(id => plan[id] > 0).map(id => {
     const b = { id, minutes: plan[id], ...BLOCKS[id] };
     if (id === 'lesen') {
       b.variant = leise ? 'leise' : 'laut';
-      b.title = leise ? 'Lese-Check: leise lesen' : 'Lese-Check: laut vorlesen';
+      b.title = leise ? 'Lese-Check: leise lesen' : 'Lese-Check: laut und leise';
       b.text = leise
         ? 'Etwa 7 Minuten lesen, so lang wie dein Tempo es braucht. Danach Fragen, dann fasst du den Text mündlich zusammen.'
-        : 'Eine Minute einen neuen Text laut vorlesen. Gezählt werden richtig gelesene Wörter.';
+        : 'Eine Minute laut vorlesen, die App hört mit. Dann liest du denselben Text leise zu Ende. Danach Fragen und deine Zusammenfassung.';
     }
     return b;
   });

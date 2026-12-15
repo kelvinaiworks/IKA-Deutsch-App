@@ -1,4 +1,4 @@
-import { TIME_OPTIONS, BLOCKS, buildRound, localDate, dayIndex } from './session.js';
+import { TIME_OPTIONS, BLOCKS, buildRound, localDate, dayIndex, isLoudDay } from './session.js';
 import * as S from './store.js';
 import * as G from './game.js';
 import { VERSION } from './version.js';
@@ -9,6 +9,7 @@ import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
 import * as R from './reading.js';
+import * as A from './aloud.js';
 import { TEXTE, THEMEN, LANG } from './content/texte.js';
 
 const $app = document.getElementById('app');
@@ -24,6 +25,7 @@ let syncing = false;
 let topicId = null;    // open explanation topic
 let topicBack = 'wissen';
 let lese = null;       // the reading check in progress
+let scroller = null;   // the teleprompter in progress
 let talk = null;       // the speaking challenge in progress
 let drill = null;      // the level, boss or test being played (not stored: closing the app restarts it)
 let autoNext = null;   // timer that moves on after a right answer
@@ -114,7 +116,7 @@ function toast(msg) {
 
 function roundPreview(minutes) {
   // No due cards: the review block is skipped and its time goes to grammar.
-  return buildRound(minutes, { dueCards: C.dueCount(state.cards, today()), date: today() });
+  return buildRound(minutes, { dueCards: C.dueCount(state.cards, today()), date: today(), lautDone: loudDone() });
 }
 
 async function keepAwake(on) {
@@ -129,7 +131,7 @@ async function keepAwake(on) {
 
 /* ---------- screens ---------- */
 function show(name) {
-  if (screen === 'sprechen' && name !== 'sprechen') stopAudio(true);
+  if (name !== screen) { stopAudio(true); stopScroll(); }
   screen = name;
   clearInterval(tick);
   clearTimeout(autoNext);
@@ -139,7 +141,7 @@ function show(name) {
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
@@ -302,7 +304,7 @@ function runde() {
       </svg>
       <div class="t"><span id="clock">${mmss(b.minutes * 60)}</span><small id="clockLabel">übrig</small></div>
     </div>
-    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
+    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : b.id === 'autoscroll' ? scrollCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
       <button class="btn" id="doneBtn" data-action="done">Fertig</button>
@@ -654,6 +656,9 @@ const readingState = () => state.progress.reading || R.emptyReading();
 // Long 7-minute texts first; the short ones only once every long text is read.
 const nextRead = () => R.nextText(LANG, readingState().done) || R.nextText(TEXTE, readingState().done);
 
+const countWords = secs => secs.reduce((n, a) => n + R.words(a.text).length, 0);
+const paragraphs = secs => secs.map(a => a.text.split(/\n\s*\n/).map(p => `<p>${p}</p>`).join('')).join('<hr class="readsep">');
+
 function readCard() {
   const t = nextRead();
   if (!t) return `<div class="placeholder">Alle Texte gelesen. Sag Claude Bescheid, dann kommt die nächste Ladung.</div>`;
@@ -665,13 +670,16 @@ function readCard() {
     </div>`;
 }
 
+const loudDone = () => (readingState().laut || []).some(r => r.date === today());
+
 function startRead(fromRound) {
   const text = nextRead();
   if (!text) { toast('Alle Texte gelesen.'); return; }
   const wpm = R.tempo(readingState().runs);
   const all = R.sections(text), k = R.pickSections(text, wpm);
   const secs = R.chosen(text, k), qs = secs.flatMap(a => a.fragen);
-  lese = { fromRound, text, wpm, k, total: all.length, secs, qs, words: secs.reduce((n, a) => n + R.words(a.text).length, 0),
+  lese = { fromRound, text, wpm, k, total: all.length, secs, qs, words: countWords(secs), rest: secs,
+           laut: isLoudDay(today()) && !loudDone() ? { length: A.LOUD_SECONDS, part: A.loudPart(secs), frames: [], text: '', srError: null, audioUrl: null, result: null } : null,
            order: qs.map(q => D.shuffle(q.o.map((_, i) => i))), phase: 'intro', startedAt: 0, seconds: 0, answers: qs.map(() => null), result: null };
   show('lesen');
 }
@@ -679,7 +687,6 @@ function startRead(fromRound) {
 function lesen() {
   const l = lese, t = l.text;
   const back = `<button class="icon-btn" data-action="readQuit">${l.fromRound && state.current ? '‹ Runde' : '‹ Start'}</button>`;
-  const paras = l.secs.map(a => a.text.split(/\n\s*\n/).map(p => `<p>${p}</p>`).join('')).join('<hr class="readsep">');
   const measured = readingState().runs.some(r => r.wpm > 0 && !r.skim);
 
   if (l.phase === 'intro') return `
@@ -689,16 +696,29 @@ function lesen() {
       <p class="small mute">${measured ? `Passend zu deinem Tempo von ${l.wpm} Wörtern pro Minute sind das etwa ${R.READ_MINUTES} Minuten.` : `Startwert ${l.wpm} Wörter pro Minute. Ab jetzt passt sich die Länge deinem echten Tempo an.`}</p></div>
     <div class="card tipcard"><b class="small">So geht's</b>
       <ul class="bridges">
-        <li><b>Lies in deinem normalen Tempo,</b> so dass du alles verstehst. Die Zeit läuft ab "Start".</li>
+        ${l.laut ? `<li><b>Heute erst 1 Minute laut.</b> Die App hört mit und zählt die richtig gelesenen Wörter. Lies deutlich und ruhig, nicht auf Tempo.</li>
+        <li><b>Dann liest du leise weiter,</b> in deinem normalen Tempo.</li>` : `<li><b>Lies in deinem normalen Tempo,</b> so dass du alles verstehst. Die Zeit läuft ab "Start".</li>`}
         <li><b>Danach kommen ${l.qs.length} Fragen.</b> Gezählt wird Tempo mal Trefferquote. Überfliegen bringt also nichts.</li>
         <li><b>Zum Schluss</b> fasst du den Text in der Sprech-Challenge mündlich zusammen.</li>
       </ul></div>
-    <button class="btn" data-action="readGo">Start</button>`;
+    ${l.laut ? `<button class="btn" data-action="loudGo">Laut vorlesen starten</button>
+    <button class="btn ghost" data-action="loudSkip">Geht gerade nicht, heute nur leise</button>`
+      : '<button class="btn" data-action="readGo">Start</button>'}`;
+
+  if (l.phase === 'laut') return `
+    <div class="loudbar"><button class="icon-btn" data-action="readQuit">Abbrechen</button>
+      <b><span id="talkClock">${l.laut.length}</span> s</b><div class="meterbar"><i id="meter"></i></div></div>
+    <h1 class="readtitle">${t.titel}</h1>
+    <div class="readtext">${paragraphs(l.laut.part)}</div>
+    <button class="btn dark sticky" data-action="loudStop">Fertig vorgelesen</button>`;
+
+  if (l.phase === 'lautErg') return loudResultView(l);
 
   if (l.phase === 'read') return `
     <div class="bar">${back}<span class="tag">Lesen</span></div>
     <h1 class="readtitle">${t.titel}</h1>
-    <div class="readtext">${paras}</div>
+    ${l.laut?.result ? '<p class="small mute">Weiter ab dem Satz, bei dem du aufgehört hast.</p>' : ''}
+    <div class="readtext">${paragraphs(l.rest)}</div>
     <button class="btn" data-action="readDone">Fertig gelesen</button>`;
 
   if (l.phase === 'fragen') return `
@@ -718,14 +738,16 @@ function lesen() {
     <h1>${r.right === r.total ? 'Alles verstanden!' : `${r.right} von ${r.total} richtig.`}</h1>
     <div class="card">
       <div class="statgrid">
-        <div><b>${r.eff}</b><span>echtes Lesetempo (Wörter/Min × Treffer)</span></div>
-        <div><b>${r.wpm}</b><span>Wörter pro Minute</span></div>
+        <div><b>${r.eff || '–'}</b><span>echtes Lesetempo (Wörter/Min × Treffer)</span></div>
+        <div><b>${r.wpm || '–'}</b><span>Wörter pro Minute${l.laut?.result ? ' (leise)' : ''}</span></div>
         <div><b>${r.right}/${r.total}</b><span>Fragen richtig</span></div>
         <div><b>${avg ?? '–'}</b><span>7-Tage-Schnitt</span></div>
       </div>
       ${l.k < l.total ? `<p class="small mute">Du hast ${l.k} von ${l.total} Teilen gelesen. Je schneller du liest, desto mehr vom Text bekommst du.</p>` : ''}
+      ${r.wpm ? '' : '<p class="small mute">Leise war zu wenig Text übrig für eine Messung.</p>'}
       <p class="small mute">${r.skim ? `<b>${r.wpm} Wörter pro Minute ist eher Überfliegen als Lesen.</b> Dieser Durchgang zählt nicht für den Schnitt.` : 'Nur dein eigener Verlauf zählt. Einzelne Tage schwanken, darum der 7-Tage-Schnitt.'}</p>
     </div>
+    ${curveCard()}
     ${l.qs.map((q, qi) => l.answers[qi] === q.a ? '' : `<div class="fb bad"><b>${q.f}</b><p>Richtig: ${q.o[q.a]}</p></div>`).join('')}
     <div class="card"><h2>Begriffe aus dem Text</h2>
       <ul class="bridges">${t.begriffe.map(b => `<li><b>${b.wort}:</b> ${b.erkl}</li>`).join('')}</ul></div>
@@ -736,10 +758,180 @@ function lesen() {
       : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt mündlich zusammenfassen</button><button class="btn ghost" data-action="readQuit">Zum Start</button>'}`;
 }
 
+function loudResultView(l) {
+  const o = l.laut, r = o.result;
+  const restWords = countWords(l.rest);
+  const go = `<button class="btn" data-action="readGo">${restWords ? 'Leise weiterlesen' : 'Weiter zu den Fragen'}</button>`;
+  const audioTag = o.audioUrl ? `<audio controls playsinline src="${o.audioUrl}" style="width:100%;margin:12px 0"></audio>` : '';
+  if (!r) return `
+    <div class="bar"><span></span><span class="tag">Laut vorlesen</span></div>
+    <h1>Keine Messung.</h1>
+    <div class="card"><p>Die Spracherkennung hat dich nicht gut genug verstanden${o.srError ? ` (${o.srError})` : ''}. Das liegt nicht an dir, der Durchgang zählt nicht.</p>
+      <p class="small mute">Das hilft: ruhiger Raum, Handy näher am Mund, Internet an, App über das Home-Bildschirm-Symbol öffnen.</p></div>
+    ${audioTag}
+    <button class="btn lemon-btn" data-action="loudGo">Nochmal laut lesen</button>
+    ${go}`;
+  const wrong = new Set(r.wrong);
+  let n = 0;
+  const marked = o.part.map(a => a.text.split(/\n\s*\n/).map(p => {
+    const out = [];
+    for (const w of p.split(/\s+/)) {
+      if (R.words(w).length) { if (n >= r.read) break; out.push(wrong.has(n) ? `<span class="hl fix">${w}</span>` : w); n++; }
+      else if (n < r.read) out.push(w);
+    }
+    return out.length ? `<p>${out.join(' ')}</p>` : '';
+  }).join('')).join('');
+  return `
+    <div class="bar"><span></span><span class="tag">Laut vorlesen</span></div>
+    <h1>${r.cwpm} richtige Wörter pro Minute</h1>
+    <div class="card">
+      <div class="statgrid">
+        <div><b>${r.correct}/${r.read}</b><span>Wörter richtig</span></div>
+        <div><b>${r.stumbles}</b><span>Stocker</span></div>
+      </div>
+      <p class="small mute">Stocker heute: ${r.gaps} ${r.gaps === 1 ? 'Pause' : 'Pausen'} über 1 Sekunde, ${r.repeats} ${r.repeats === 1 ? 'Wort' : 'Wörter'} doppelt gesagt.</p>
+      ${r.counts ? '' : `<p class="small"><b>Unter ${A.MIN_SECONDS} Sekunden, zählt nicht für die Kurve.</b></p>`}
+    </div>
+    <div class="card"><b class="small">Was die App gehört hat</b>
+      <p class="small mute">${wrong.size ? 'Markiert: ausgelassen oder anders gehört. Manchmal verhört sich auch die App, im Zweifel hör dich an.' : 'Alles richtig erkannt.'}</p>
+      ${audioTag}
+      <div class="small">${marked}</div></div>
+    ${go}`;
+}
+
+function finishLoud() {
+  const l = lese, o = l.laut;
+  const r = A.loudResult({ textWords: R.words(o.part.map(a => a.text).join(' ')), heard: o.text, speech: P.analyseFrames(o.frames), seconds: o.seconds, frameMs: P.FRAME_MS });
+  if (r.ok) {
+    o.result = r;
+    l.rest = A.restFrom(l.secs, r.read);
+    if (r.counts) {
+      const { wrong, ok, counts, ...keep } = r;
+      commit({ ...state, progress: { ...state.progress, reading: A.recordLoud(readingState(), { id: l.text.id, date: today(), ...keep, wrong: wrong.length }) } });
+    }
+  }
+  l.words = countWords(l.rest);
+  l.phase = 'lautErg';
+  render(); window.scrollTo(0, 0);
+}
+
+// 7-day average as a line. One measure per chart, so silent and aloud are never mixed up.
+function curveCard() {
+  const rd = readingState();
+  const one = (titel, note, pts) => {
+    if (!pts.length) return '';
+    const last = pts[pts.length - 1];
+    if (pts.length < 2) return `<div class="curve"><b>${titel}: ${last.wert}</b><p class="small mute">${note} Die Kurve beginnt mit dem zweiten Tag.</p></div>`;
+    const W = 320, H = 130, L = 34, RT = 40, T = 12, B = 22;
+    const day = d => Date.parse(d) / 86400000;
+    const vals = pts.map(p => p.wert);
+    const lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 20) * 20), hi = Math.ceil((Math.max(...vals) + 10) / 20) * 20;
+    const x = p => L + (day(p.date) - day(pts[0].date)) / (day(last.date) - day(pts[0].date)) * (W - L - RT);
+    const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+    const dm = d => `${+d.slice(8)}.${+d.slice(5, 7)}.`;
+    const diff = last.wert - pts[0].wert;
+    return `<div class="curve"><b>${titel}</b>
+      <p class="small mute" aria-live="polite">${note} ${diff === 0 ? 'Gleich wie' : `${Math.abs(diff)} ${diff > 0 ? 'mehr' : 'weniger'} als`} am ${dm(pts[0].date)}</p>
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titel}: ${pts.map(p => `${dm(p.date)} ${p.wert}`).join(', ')}">
+        ${[lo, (lo + hi) / 2, hi].map(v => `<line x1="${L}" x2="${W - RT}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+        <polyline points="${pts.map(p => `${x(p).toFixed(1)},${y(p.wert).toFixed(1)}`).join(' ')}"/>
+        <circle class="dotp" cx="${x(last)}" cy="${y(last.wert)}" r="5"/>
+        <text class="val" x="${x(last) + 9}" y="${y(last.wert) + 5}">${last.wert}</text>
+        <text x="${L}" y="${H - 4}">${dm(pts[0].date)}</text><text x="${W - RT}" y="${H - 4}" text-anchor="end">${dm(last.date)}</text>
+        ${pts.map((p, i) => {
+          const a = i ? (x(pts[i - 1]) + x(p)) / 2 : 0, b = i < pts.length - 1 ? (x(p) + x(pts[i + 1])) / 2 : W;
+          return `<rect x="${a}" y="0" width="${b - a}" height="${H}" fill="transparent" data-pt="${dm(p.date)}: ${p.wert} Wörter pro Minute"/>`;
+        }).join('')}
+      </svg></div>`;
+  };
+  const leise = one('Leise', 'Tempo mal Trefferquote.', R.curve(rd.runs, today()));
+  const laut = one('Laut', 'Richtig gelesene Wörter pro Minute.', R.curve(rd.laut || [], today(), 'cwpm'));
+  return leise || laut ? `<div class="card"><h2>Dein Lesetempo</h2><p class="small mute">Schnitt der letzten 7 Tage, Wörter pro Minute. Tipp auf die Kurve für einzelne Tage.</p>${leise}${laut}</div>` : '';
+}
+
+/* ---------- teleprompter ---------- */
+
+// Familiar text on purpose: here the tempo is trained, not understanding. New texts stay for the reading check.
+function scrollText() {
+  const all = [...LANG, ...TEXTE], rd = readingState();
+  return R.readToday(rd, all, today()) || all.find(t => t.id === rd.done[rd.done.length - 1]) || TEXTE[0];
+}
+
+function scrollCard() {
+  const t = scrollText();
+  return `
+    <div class="card">
+      <span class="mute small">${readingState().done.includes(t.id) ? 'Den Text kennst du schon' : 'Kurztext'} · Start mit ${A.scrollTempo(readingState().laut, R.tempo(readingState().runs))} Wörtern pro Minute</span>
+      <h2>${t.titel}</h2>
+      <button class="btn lemon-btn" data-action="scrollStart">Text starten</button>
+    </div>`;
+}
+
+function tempo() {
+  const s = scroller;
+  if (s.phase === 'ende') return `
+    <div class="bar"><span></span><span class="tag">Auto-Scroll</span></div>
+    <h1>Gut mitgelesen!</h1>
+    <p class="mute">${Math.round(s.pos)} Wörter, am Ende mit Tempo ${s.wpm}.</p>
+    <div class="card tipcard"><p class="small">Das ist Training, hier wird nichts gemessen. Bist du gut mitgekommen, stell beim nächsten Mal mit "+" etwas schneller.</p></div>
+    <button class="btn" data-action="scrollNext">Weiter</button>
+    <button class="btn ghost" data-action="scrollStart">Nochmal</button>`;
+  return `
+    <div class="prompter" data-action="scrollPause">
+      <div class="prompttext" id="promptText">${paragraphs(R.sections(s.text))}</div>
+      <div class="promptline"></div>
+      <div class="promptcount" id="promptCount"></div>
+    </div>
+    <div class="promptbar">
+      <button class="icon-btn" data-action="scrollEnd">Fertig</button>
+      <button class="stepbtn" data-action="scrollSlower" aria-label="Langsamer">−</button>
+      <b><span id="promptWpm">${s.wpm}</span><small>Wörter/Min</small></b>
+      <button class="stepbtn" data-action="scrollFaster" aria-label="Schneller">+</button>
+      <button class="icon-btn" data-action="scrollPause" id="promptPause">Pause</button>
+    </div>`;
+}
+
+function startScroll() {
+  const text = scrollText(), b = state.current?.blocks[state.current.index];
+  const left = b ? b.minutes * 60 - (Date.now() - state.current.blockStartedAt) / 1000 : 180;
+  stopScroll();
+  scroller = { text, wpm: A.scrollTempo(readingState().laut, R.tempo(readingState().runs)), total: countWords(R.sections(text)),
+               seconds: Math.max(60, left), used: 0, pos: 0, wait: 3, paused: false, phase: 'lauf', raf: 0, last: 0 };
+  show('tempo');
+  keepAwake(true);
+  scroller.raf = requestAnimationFrame(scrollFrame);
+}
+
+function scrollFrame(now) {
+  const s = scroller;
+  if (!s || s.phase !== 'lauf') return;
+  // After the app was in the background the gap is ignored instead of jumping ahead.
+  const dt = s.last ? Math.min(0.1, (now - s.last) / 1000) : 0;
+  s.last = now;
+  const el = document.getElementById('promptText'), count = document.getElementById('promptCount');
+  if (!s.paused) {
+    if (s.wait > 0) s.wait -= dt;
+    else { s.used += dt; s.pos = Math.min(s.total, s.pos + s.wpm / 60 * dt); }
+  }
+  if (count) count.textContent = s.paused ? 'Pause' : s.wait > 0 ? Math.ceil(s.wait) : '';
+  // pos counts words, so the same tempo feels the same at every text size.
+  if (el) el.style.transform = `translate3d(0, ${-(s.pos / s.total) * el.offsetHeight}px, 0)`;
+  if (s.used >= s.seconds || s.pos >= s.total) { endScroll(); return; }
+  s.raf = requestAnimationFrame(scrollFrame);
+}
+
+function stopScroll() { if (scroller) cancelAnimationFrame(scroller.raf); }
+function endScroll() { stopScroll(); scroller.phase = 'ende'; render(); window.scrollTo(0, 0); }
+function setScrollTempo(by) {
+  scroller.wpm = A.clampScroll(scroller.wpm + by);
+  document.getElementById('promptWpm').textContent = scroller.wpm;
+}
+
 function finishRead() {
   const l = lese;
   const right = l.qs.filter((q, i) => l.answers[i] === q.a).length;
-  const res = R.result(l.words, l.seconds, right, l.qs.length);
+  // Under 100 words left after reading aloud: too short to measure a tempo.
+  const res = l.words < 100 ? { ...R.result(0, 0, right, l.qs.length), words: l.words } : R.result(l.words, l.seconds, right, l.qs.length);
   const run = { id: l.text.id, thema: l.text.thema, date: today(), teile: l.k, ...res };
   commit({ ...state, progress: { ...state.progress, reading: R.recordRead(state.progress.reading, run) } });
   l.result = res; l.phase = 'result';
@@ -750,6 +942,7 @@ function finishRead() {
 /* ---------- speaking challenge ---------- */
 
 // Recording side effects live here; the measuring is in speak.js.
+let starting = false;
 let audio = null; // { stream, ctx, analyser, timer, mr, chunks, rec, recWanted, restarts, finalText, lastInterim }
 
 const sitName = sit => SITUATIONS[sit] || 'Zusammenfassung';
@@ -784,90 +977,99 @@ function startTalk(fromRound, bossTopic = null, length = null) {
   show('sprechen');
 }
 
-async function startAudio() {
+// o gets frames, text, srError, audioUrl and seconds; o.length is the time limit.
+async function startAudio(o, { screen: where, onStart, onReady }) {
+  if (audio || starting) return;
+  starting = true;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    // Left the screen while iOS was asking for the microphone.
+    if (screen !== where) { stream.getTracks().forEach(t => t.stop()); return; }
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
     ctx.createMediaStreamSource(stream).connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
     const mr = new MediaRecorder(stream);
-    audio = { stream, ctx, analyser, mr, chunks: [], rec: null, recWanted: true, restarts: 0, finalText: '', lastInterim: '' };
-    talk.frames = []; talk.startedAt = Date.now(); talk.phase = 'rec';
-    mr.ondataavailable = e => audio && audio.chunks.push(e.data);
+    audio = { o, where, onReady, stream, ctx, analyser, mr, chunks: [], rec: null, recWanted: true, restarts: 0, finalText: '', lastInterim: '' };
+    o.frames = []; o.startedAt = Date.now(); onStart();
+    const a = audio;
+    mr.ondataavailable = e => a.chunks.push(e.data);
     mr.start();
-    render();
+    render(); window.scrollTo(0, 0);
     audio.timer = setInterval(() => {
       analyser.getFloatTimeDomainData(buf);
       let sum = 0; for (const v of buf) sum += v * v;
       const rms = Math.sqrt(sum / buf.length);
-      talk.frames.push(rms);
-      const left = talk.length - (Date.now() - talk.startedAt) / 1000;
+      o.frames.push(rms);
+      const left = o.length - (Date.now() - o.startedAt) / 1000;
       const clock = document.getElementById('talkClock');
       if (clock) clock.textContent = Math.max(0, Math.ceil(left));
       const meter = document.getElementById('meter');
       if (meter) meter.style.width = Math.min(100, rms * 600) + '%';
       if (left <= 0) stopAudio(false);
     }, P.FRAME_MS);
-    startRecognition();
+    startRecognition(a);
   } catch (err) {
     toast('Kein Mikrofon: ' + (err.message || err.name));
-  }
+  } finally { starting = false; }
 }
 
 // Live transcript for word fillers and tempo. Whether iOS allows it next to the recording is
 // exactly what this tests: if it fails, the recording still runs and the result says so.
-function startRecognition() {
+function startRecognition(a) {
+  const o = a.o;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { talk.srError = 'nicht verfügbar'; return; }
+  if (!SR) { o.srError = 'nicht verfügbar'; return; }
   const once = () => {
     const rec = new SR();
     rec.lang = 'de-DE'; rec.continuous = true; rec.interimResults = true;
     rec.onresult = e => {
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) { audio.finalText += e.results[i][0].transcript + ' '; audio.lastInterim = ''; }
+        if (e.results[i].isFinal) { a.finalText += e.results[i][0].transcript + ' '; a.lastInterim = ''; }
         else interim += e.results[i][0].transcript;
       }
-      if (interim) audio.lastInterim = interim;
+      if (interim) a.lastInterim = interim;
       const live = document.getElementById('live');
-      if (live) live.textContent = (audio.finalText + audio.lastInterim).split(' ').slice(-14).join(' ');
+      if (live) live.textContent = (a.finalText + a.lastInterim).split(' ').slice(-14).join(' ');
     };
-    rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') talk.srError = e.error; };
+    rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') o.srError = e.error; };
     // iOS ends sessions on its own: keep the text and restart while recording.
     rec.onend = () => {
-      if (!audio) return;
-      if (audio.lastInterim) { audio.finalText += audio.lastInterim + ' '; audio.lastInterim = ''; }
-      if (audio.recWanted && audio.restarts < 20 && !talk.srError) { audio.restarts++; try { once(); } catch (_) {} }
+      if (audio !== a) return;
+      if (a.lastInterim) { a.finalText += a.lastInterim + ' '; a.lastInterim = ''; }
+      if (a.recWanted && a.restarts < 20 && !o.srError) { a.restarts++; try { once(); } catch (_) {} }
     };
-    audio.rec = rec;
+    a.rec = rec;
     rec.start();
   };
-  try { once(); } catch (err) { talk.srError = err.message; }
+  try { once(); } catch (err) { o.srError = err.message; }
 }
 
 function stopAudio(discard) {
   if (!audio) return;
-  const a = audio;
+  const a = audio, o = a.o;
+  if (a.stopping && !discard) return;
+  a.stopping = true;
   clearInterval(a.timer);
   a.recWanted = false;
   try { a.rec && a.rec.stop(); } catch (_) {}
   if (discard) {
     try { a.mr.state !== 'inactive' && a.mr.stop(); } catch (_) {}
-    a.stream.getTracks().forEach(t => t.stop()); a.ctx.close();
+    a.stream.getTracks().forEach(t => t.stop()); a.ctx.close().catch(() => {});
     audio = null;
     return;
   }
-  talk.seconds = (Date.now() - talk.startedAt) / 1000;
+  o.seconds = (Date.now() - o.startedAt) / 1000;
   a.mr.onstop = () => {
-    a.stream.getTracks().forEach(t => t.stop()); a.ctx.close();
-    talk.audioUrl = URL.createObjectURL(new Blob(a.chunks, { type: a.mr.mimeType || 'audio/mp4' }));
+    a.stream.getTracks().forEach(t => t.stop()); a.ctx.close().catch(() => {});
+    o.audioUrl = URL.createObjectURL(new Blob(a.chunks, { type: a.mr.mimeType || 'audio/mp4' }));
     // The recognizer may deliver its last words a moment after stop.
     setTimeout(() => {
-      talk.text = (a.finalText + a.lastInterim).trim();
+      o.text = (a.finalText + a.lastInterim).trim();
+      if (audio !== a) return; // left the screen in the meantime
       audio = null;
-      talk.phase = 'listen';
-      if (screen === 'sprechen') render();
+      a.onReady();
     }, 600);
   };
   a.mr.stop();
@@ -1056,14 +1258,27 @@ const actions = {
   talkStart() { startTalk(!!state.current); },
   bossTalk() { const wid = G.WORLDS[drill.wi].id; startTalk(drill.fromRound && !!state.current, BOSS_THEMEN[wid], 60); },
   talkOther() { talk.skip++; talk.topic = speakTopic(dayIndex(today()), talk.skip); render(); },
-  talkRec() { startAudio(); },
+  talkRec() { startAudio(talk, { screen: 'sprechen', onStart: () => { talk.phase = 'rec'; }, onReady: () => { talk.phase = 'listen'; render(); } }); },
   talkStop() { stopAudio(false); },
   ahm(n = 1) { talk.ahm = Math.max(0, talk.ahm + n); const el = document.getElementById('ahmCount'); if (el) el.textContent = talk.ahm; },
   ahmUndo() { actions.ahm(-1); },
   talkDone() { finishTalk(); },
   talkAgain() { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); },
   readStart() { startRead(!!state.current); },
-  readGo() { lese.phase = 'read'; lese.startedAt = Date.now(); render(); window.scrollTo(0, 0); },
+  readGo() { if (!lese.words) { lese.phase = 'fragen'; render(); window.scrollTo(0, 0); return; } lese.phase = 'read'; lese.startedAt = Date.now(); render(); window.scrollTo(0, 0); },
+  loudGo() { const o = lese.laut; Object.assign(o, { frames: [], text: '', srError: null, result: null }); startAudio(o, { screen: 'lesen', onStart: () => { lese.phase = 'laut'; }, onReady: finishLoud }); },
+  loudStop() { stopAudio(false); },
+  loudSkip() { lese.laut = null; actions.readGo(); },
+  scrollStart() { startScroll(); },
+  scrollPause() { scroller.paused = !scroller.paused; document.getElementById('promptPause').textContent = scroller.paused ? 'Weiter' : 'Pause'; },
+  scrollSlower() { setScrollTempo(-A.SCROLL_STEP); },
+  scrollFaster() { setScrollTempo(A.SCROLL_STEP); },
+  scrollEnd() { endScroll(); },
+  scrollNext() {
+    const inBlock = state.current?.blocks[state.current.index]?.id === 'autoscroll';
+    show(state.current ? 'runde' : 'home');
+    if (inBlock) actions.done();
+  },
   readDone() { lese.seconds = (Date.now() - lese.startedAt) / 1000; lese.phase = 'fragen'; render(); window.scrollTo(0, 0); },
   readCheck() { if (!lese.answers.includes(null)) finishRead(); },
   readToTalk() {
@@ -1074,7 +1289,7 @@ const actions = {
   },
   readTalkNow() { lese = null; startTalk(false); },
   readQuit() {
-    if (lese?.phase === 'read' && !confirm('Lesen abbrechen? Der Text kommt später wieder.')) return;
+    if (['read', 'laut', 'lautErg'].includes(lese?.phase) && !confirm('Lesen abbrechen? Der Text kommt später wieder.')) return;
     const back = lese?.fromRound && state.current ? 'runde' : 'home';
     lese = null; show(back);
   },
@@ -1207,6 +1422,7 @@ const actions = {
 };
 
 $app.addEventListener('click', e => {
+  if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
   const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-len],[data-ans]');
   if (!el) return;
   if (el.dataset.go) show(el.dataset.go);
@@ -1284,6 +1500,6 @@ if ('serviceWorker' in navigator) {
 
 document.addEventListener('visibilitychange', () => {
   // iOS drops the wake lock when the app goes to the background; ask again on return.
-  if (document.visibilityState === 'visible' && screen === 'runde') keepAwake(true);
+  if (document.visibilityState === 'visible' && (state.current || screen === 'tempo')) keepAwake(true);
   if (document.visibilityState === 'visible') autoSync();
 });

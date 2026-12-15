@@ -241,3 +241,32 @@ p { margin: 6px 0; }
 .btn:disabled { opacity: .45; }
 
 .readsep { border: 0; border-top: 1px solid currentColor; opacity: .15; margin: 28px 0; }
+/* Reading aloud: clock and level stay visible while the text scrolls */
+.loudbar { position: sticky; top: env(safe-area-inset-top); z-index: 2; display: flex; align-items: center; gap: 14px; background: var(--bg); padding: 4px 0; }
+.loudbar b { font-size: 24px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.loudbar .meterbar { flex: 1; margin: 0; }
+.btn.sticky { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); }
+/* Curve */
+.curve { margin-top: 18px; }
+.curve svg { display: block; width: 100%; height: auto; margin-top: 6px; }
+.curve polyline { fill: none; stroke: var(--green); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.curve .dotp { fill: var(--green); stroke: var(--card); stroke-width: 2; }
+.curve .grid { stroke: var(--line); stroke-width: 1; }
+.curve text { font-size: 11px; fill: var(--mute); }
+.curve .val { font-size: 15px; font-weight: 800; fill: var(--ink); }
+/* Teleprompter */
+.prompter { position: fixed; inset: 0; background: var(--ink); color: #fff; overflow: hidden; z-index: 5; }
+.prompttext { position: absolute; top: 34%; left: 0; right: 0; max-width: 560px; margin: 0 auto; padding: 0 22px; will-change: transform; }
+.prompttext p { font-size: 28px; line-height: 1.5; font-weight: 600; margin: 0; padding-bottom: 20px; }
+.prompttext .readsep { display: none; }
+.promptline { position: absolute; top: 34%; left: 0; width: 8px; height: 42px; background: var(--lemon); border-radius: 0 6px 6px 0; }
+.promptcount { position: absolute; top: 12%; left: 0; right: 0; text-align: center; font-size: 56px; line-height: 1.5; font-weight: 900; color: var(--lemon); }
+.promptcount:not(:empty) { background: var(--ink); }
+.promptbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  background: var(--card); color: var(--ink); padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+}
+.promptbar .icon-btn { min-width: 64px; }
+.promptbar b { text-align: center; font-size: 22px; min-width: 76px; }
+.promptbar small { display: block; font-size: 11px; font-weight: 600; color: var(--mute); }
+.stepbtn { width: 48px; height: 48px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--card); color: var(--ink); font: inherit; font-size: 26px; font-weight: 700; cursor: pointer; }
