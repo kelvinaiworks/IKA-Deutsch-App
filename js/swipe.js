@@ -17,5 +17,5 @@ export function turns(dx, speed, width) {
 // Where the drop in the bar stands, 0 to count - 1, when the finger is at x inside the bar.
 export const dropAt = (x, width, count) => Math.min(count - 1, Math.max(0, x / (width / count) - 0.5));
 
-// Going back starts in the left 15 % of the screen (chosen by Kelvin, about 9 mm on an iPhone).
-export const fromEdge = (x, width) => x <= width * 0.15;
+// Going back starts in the left 10 % of the screen (chosen by Kelvin, about 6 mm on an iPhone).
+export const fromEdge = (x, width) => x <= width * 0.1;
