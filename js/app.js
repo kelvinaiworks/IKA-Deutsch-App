@@ -8,6 +8,7 @@ import * as C from './cards.js';
 import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
+import { ic } from './icons.js';
 import * as T from './practice.js';
 import * as R from './reading.js';
 import * as A from './aloud.js';
@@ -106,7 +107,7 @@ function greeting() {
 function toast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3500);
 }
 
 function roundPreview(minutes) {
@@ -127,6 +128,7 @@ async function keepAwake(on) {
 /* ---------- screens ---------- */
 function show(name) {
   flushPractice();
+  scrollAt[screen] = window.scrollY;
   if (name !== screen) { stopAudio(true); stopScroll(); }
   screen = name;
   clearInterval(tick);
@@ -134,12 +136,28 @@ function show(name) {
   if (name === 'home' && !state.current) keepAwake(false);
   if (name === 'home' && reloadWhenHome) { location.reload(); return; }
   render();
-  window.scrollTo(0, 0);
+  window.scrollTo(0, goingBack ? scrollAt[name] || 0 : 0);
+  const h = $app.querySelector('h1');
+  if (h) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  // The map is long: open it at the level that comes next.
+  if (name === 'karte' && !goingBack) $app.querySelector('.node.next')?.scrollIntoView({ block: 'center' });
 }
+
+let painted = null;
+const viewKey = () => [screen, drill?.view, drill?.run && drill.run.pos - (drill.ans ? 1 : 0), lese?.phase, talk?.phase, flash?.queue[0]?.front, flash?.queue.length, topicId, state.current?.index].join('|');
+
+// For screen readers: says one short sentence instead of reading the whole page again.
+const say = text => { document.getElementById('say').textContent = text; };
+
+const scrollAt = {};      // list screens keep their place
+let goingBack = false;    // set while a "‹" button is handled
 
 function render() {
   const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, schwach, fortschritt };
-  $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
+  // Only new content fades in. An answer or a selection changes in place, without the page flashing.
+  const key = viewKey();
+  $app.innerHTML = `<div class="${key === painted ? '' : 'fade'}">${views[screen]()}</div>`;
+  painted = key;
   if (screen === 'runde') startTicker();
 }
 
@@ -152,7 +170,7 @@ function todayStep() {
   const due = C.dueCount(state.cards, today()), weak = weakSpots()[0], next = G.nextStep(state.progress), text = nextRead();
   const steps = T.dayPlan(state.progress, today(), { due, weak: !!weak, hasLevel: !!next, hasText: !!text });
   const i = steps.findIndex(s => !s.done);
-  if (i < 0) return { top: 'Für heute fertig', title: 'Alles geschafft, stark!', note: due ? `${due} Karten warten noch. Sie kommen morgen dran, oder du nimmst sie gleich mit.` : 'Wenn du noch Lust hast, such dir unten etwas aus.', btn: due ? 'Noch mehr wiederholen' : null, action: 'playReview' };
+  if (i < 0) return { top: 'Für heute fertig', title: 'Alles geschafft, stark!', note: due ? `${due} Karten warten noch. Sie kommen morgen dran, oder du nimmst sie gleich mit.` : 'Wenn du noch Lust hast, such dir unten etwas aus.', btn: due ? 'Noch mehr wiederholen' : null, action: 'playReview', steps };
   const s = steps[i];
   const read = R.readToday(state.progress.reading, [...LANG, ...TEXTE], today());
   const card = {
@@ -163,47 +181,48 @@ function todayStep() {
     sprechen: () => read ? { title: 'Text in 1 Minute zusammenfassen', note: `etwa 4 Min · "${read.titel}", zwei Versuche`, action: 'talkStart' }
       : { title: 'Frei sprechen', note: `etwa 3 Min · ${todayTalkTopic().text}`, action: 'talkStart' },
   }[s.id]();
-  return { top: `Heute für dich · Schritt ${i + 1} von ${steps.length}`, btn: 'Jetzt starten', ...card };
+  return { top: `Heute für dich · Schritt ${i + 1} von ${steps.length}`, btn: 'Jetzt starten', steps, now: i, ...card };
 }
 
 function home() {
   const t = S.todayStats(state, today()), st = G.streakInfo(state, today());
   const c = state.current, h = todayStep();
-  const tile = (attr, name, note) => `<button class="tile" ${attr}><b>${name}</b><span>${note}</span></button>`;
+  const tile = (attr, icon, name, note) => `<button class="tile" ${attr}>${ic(icon)}<b>${name}</b><span>${note}</span></button>`;
   const weak = weakSpots()[0], m = G.mapStats(state.progress), due = C.dueCount(state.cards, today());
   return `
-    <div class="bar"><span class="streakline"><span class="flame ${st.todayCounted ? 'lit' : ''}" aria-hidden="true">🔥</span><b>${st.streak} ${st.streak === 1 ? 'Tag' : 'Tage'}</b></span>
+    <div class="bar"><span class="streakline">${ic('flame', `flame ${st.todayCounted ? 'lit' : ''}`)}<b>${st.streak} ${st.streak === 1 ? 'Tag' : 'Tage'}</b></span>
       <button class="icon-btn" data-go="einstellungen">Einstellungen</button></div>
     <h1>${greeting()}, Kelvin.</h1>
     <p class="mute">${t.seconds ? `Heute ${minText(t.seconds)} geübt. ` : ''}${st.todayCounted ? '<b class="ok">Der Tag zählt ✓</b>' : `Noch ${Math.ceil(st.todayMissingSeconds / 60)} Min, dann zählt der Tag.`}</p>
 
     <section class="card deep hero">
       <span class="small lemon">${h.top}</span>
+      ${h.steps ? `<div class="daybar" aria-hidden="true">${h.steps.map((x, k) => `<i class="${x.done ? 'done' : k === h.now ? 'now' : ''}"></i>`).join('')}</div>` : ''}
       <h2>${h.title}</h2>
       ${h.note ? `<p class="small mute">${h.note}</p>` : ''}
       ${h.btn ? `<button class="btn lemon-btn" data-action="${h.action}">${h.btn}</button>` : ''}
     </section>
     ${c ? '<button class="btn ghost" data-action="abort">Runde beenden</button>' : `
     <div class="row">
-      <button class="btn ghost" data-go="zeit">Runde starten</button>
-      <button class="btn ghost" data-action="talkStart">Sprechen</button>
+      <button class="btn ghost" data-go="zeit">${ic('timer')} Runde</button>
+      <button class="btn ghost" data-action="talkStart">${ic('mic')} Sprechen</button>
     </div>
 
     <h2 class="sect">Frei üben</h2>
     <div class="tiles">
-      ${tile('data-action="weakOpen"', 'Schwachstellen', weak ? weak.title : 'Gerade keine')}
-      ${tile('data-action="playReview"', 'Wiederholung', due ? `${due} fällig` : 'Nichts fällig')}
-      ${tile('data-go="karte"', 'Level-Karte', `${m.levelsDone} von ${m.levelsTotal}`)}
-      ${tile('data-action="freeGrammar"', 'Grammatik', 'Gemischt, endlos')}
-      ${tile('data-action="readStart"', 'Lesen', nextRead() ? `${R.READ_MINUTES} Minuten` : 'Alles gelesen')}
-      ${tile('data-go="synonyme"', 'Synonyme', `${Q.learned(state.progress.syn).length} gelernt`)}
-      ${tile('data-go="esel"', 'Eselsbrücken', `${E.doneCount(state.progress.esel)} von ${ESEL.length}`)}
-      ${tile('data-go="wissen"', 'Erklärungen', 'Zum Nachlesen')}
+      ${tile('data-action="weakOpen"', 'target', 'Schwachstellen', weak ? weak.title : 'Gerade keine')}
+      ${tile('data-action="playReview"', 'repeat', 'Wiederholung', due ? `${due} fällig` : 'Nichts fällig')}
+      ${tile('data-go="karte"', 'map', 'Level-Karte', `${m.levelsDone} von ${m.levelsTotal}`)}
+      ${tile('data-action="freeGrammar"', 'pencil', 'Grammatik', 'Gemischt, endlos')}
+      ${tile('data-action="readStart"', 'book', 'Lesen', nextRead() ? `${R.READ_MINUTES} Minuten` : 'Alles gelesen')}
+      ${tile('data-go="synonyme"', 'swap', 'Synonyme', `${Q.learned(state.progress.syn).length} gelernt`)}
+      ${tile('data-go="esel"', 'bulb', 'Eselsbrücken', `${E.doneCount(state.progress.esel)} von ${ESEL.length}`)}
+      ${tile('data-go="wissen"', 'info', 'Erklärungen', 'Zum Nachlesen')}
     </div>
     <button class="card cardbtn" data-go="fortschritt">
       <h2 style="margin:0">Dein Fortschritt</h2>
       <span class="small mute">Sprechen, Lesen, Karten und Rang</span>
-      <span class="chev" aria-hidden="true">›</span>
+      ${ic('right', 'chev')}
     </button>`}
 
     ${standalone ? '' : `
@@ -228,7 +247,7 @@ function schwach() {
         ${i === 0 ? '<span class="tag">zuerst üben</span>' : ''}
         <h2 style="margin:4px 0 0">${w.title}</h2>
         <span class="small mute">${w.world} · ${w.n} ${w.n === 1 ? 'Satz wackelt' : 'Sätze wackeln'}</span>
-        <span class="chev" aria-hidden="true">›</span>
+        ${ic('right', 'chev')}
       </button>`).join('')}
     ${list.some(w => w.key === 'w2-6') ? '' : '<button class="btn ghost" data-weak="w2-6">Training: Wo oder wohin?</button>'}`;
 }
@@ -245,12 +264,12 @@ function fortschritt() {
     <button class="card cardbtn" data-action="skala">
       <h2 style="margin:0">Lesetempo</h2>
       <span class="small mute">Skala und Verlauf, leise und laut</span>
-      <span class="chev" aria-hidden="true">›</span>
+      ${ic('right', 'chev')}
     </button>
     <button class="card cardbtn" data-action="weakOpenP">
       <h2 style="margin:0">Schwachstellen</h2>
       <span class="small mute">${weakSpots().slice(0, 3).map(w => w.title).join(', ') || 'Gerade keine'}</span>
-      <span class="chev" aria-hidden="true">›</span>
+      ${ic('right', 'chev')}
     </button>
     <div class="card"><h2>Karten-Kasten</h2>${boxes(st)}
       <p class="small mute">${st.total} Karten, ${st.due} heute fällig. Je weiter rechts, desto fester sitzt es.</p></div>
@@ -280,14 +299,14 @@ function statusCard() {
   return `
     <div class="card deep">
       <div class="status">
-        <div><span class="flame ${st.todayCounted ? 'lit' : ''}" aria-hidden="true">🔥</span><b class="big">${st.streak}</b>
+        <div>${ic('flame', `flame ${st.todayCounted ? 'lit' : ''}`)}<b class="big">${st.streak}</b>
           <span class="mute small">${st.streak === 1 ? 'Tag' : 'Tage'} Streak</span></div>
         <div style="text-align:right"><span class="mute small">Rang</span><b class="rank lemon">${r.name}</b></div>
       </div>
       <div class="xpbar" role="progressbar" aria-valuenow="${Math.round(r.share * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.round(r.share * 100)}%"></i></div>
       <p class="small mute" style="display:flex;justify-content:space-between;gap:8px">
         <span>${xp} XP${r.next ? ` · noch ${r.toNext} bis ${r.next}` : ' · Ziel erreicht'}</span>
-        <span>${st.jokers ? `🃏 ${st.jokers} Joker` : ''}</span></p>
+        <span>${st.jokers ? `${ic('shield')} ${st.jokers} Joker` : ''}</span></p>
       <p class="small" style="margin-top:8px">${todayHint}</p>
     </div>`;
 }
@@ -311,13 +330,13 @@ function karte() {
             const st = G.levelState(p, wi, li);
             const isNext = next && next.key === G.levelKey(w.id, li);
             return `<li class="node ${st} ${isNext ? 'next' : ''}"><button data-level="${wi}:${li}">
-              <span class="dotn">${st === 'done' ? '✓' : st === 'locked' ? '🔒' : li + 1}</span>
+              <span class="dotn">${st === 'done' ? ic('check') : st === 'locked' ? ic('lock') : li + 1}</span>
               <span class="ntitle">${t}</span>${isNext ? '<span class="tag">jetzt</span>' : ''}</button></li>`;
           }).join('')}
           <li class="node boss ${boss}"><button data-level="${wi}:boss">
-            <span class="dotn">${boss === 'done' ? '👑' : '⚔️'}</span>
+            <span class="dotn">${ic(boss === 'done' ? 'crown' : 'flag')}</span>
             <span class="ntitle">Boss: ${D.BOSS_SIZE} gemischte Aufgaben</span></button></li>
-        </ol>` : `<p class="small mute">🔒 Öffnet sich, wenn du den Boss von Welt ${wi} besiegst. ${p.placement ? '' : 'Oder schalte sie mit dem Einstufungstest direkt frei.'}</p>`}
+        </ol>` : `<p class="small mute">${ic('lock')} Öffnet sich, wenn du den Boss von Welt ${wi} besiegst. ${p.placement ? '' : 'Oder schalte sie mit dem Einstufungstest direkt frei.'}</p>`}
       </section>`;
     }).join('')}`;
 }
@@ -362,7 +381,7 @@ function runde() {
     ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : b.id === 'autoscroll' ? scrollCard() : b.id === 'synonyme' ? synCard() : ''}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
-      <button class="btn" id="doneBtn" data-action="done">Fertig</button>
+      <button class="btn ghost" id="doneBtn" data-action="done">Fertig</button>
     </div>`;
 }
 
@@ -376,7 +395,7 @@ function ende() {
   const before = G.rankFor(xpNow - gained), after = G.rankFor(xpNow);
   const st = G.streakInfo(state, today());
   const streakLine = st.todayCounted
-    ? `🔥 Streak: <b>${st.streak} ${st.streak === 1 ? 'Tag' : 'Tage'}</b>`
+    ? `${ic('flame', 'flame lit')} Streak: <b>${st.streak} ${st.streak === 1 ? 'Tag' : 'Tage'}</b>`
     : `Noch ${Math.ceil(st.todayMissingSeconds / 60)} Min echte Übung, dann zählt heute für die Streak.`;
   return `
     <div class="bar"><span></span></div>
@@ -406,7 +425,7 @@ function einstellungen() {
     <div class="card">
       <h2>Backup</h2>
       <p class="small mute">Speichert alles als Datei. Per AirDrop an den Mac schicken, dann kann Claude deinen Stand lesen. Oder in "Dateien" sichern.</p>
-      <button class="btn" data-action="export">Backup speichern</button>
+      <button class="btn ghost" data-action="export">Backup speichern</button>
       <button class="btn ghost" data-action="import">Backup laden</button>
       <input type="file" id="importIn" accept="application/json,.json" hidden>
     </div>
@@ -421,6 +440,7 @@ function einstellungen() {
         <button class="btn ghost" data-action="syncRemove">Schlüssel entfernen</button>`
       : `
         <p class="small mute">Einmal einen GitHub-Schlüssel einfügen, danach wird dein Stand nach jeder Runde automatisch gesendet. Der Schlüssel bleibt nur auf diesem iPhone und kommt nie ins Backup.</p>
+        <label class="small" for="tokenIn"><b>GitHub-Schlüssel</b></label>
         <input id="tokenIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..."
           style="width:100%;font:inherit;border:1px solid var(--line);border-radius:12px;padding:12px;margin:6px 0">
         <button class="btn" data-action="syncSave">Speichern und testen</button>`}
@@ -563,6 +583,7 @@ function settle(correct) {
   drill.run = D.answer(drill.run, correct);
   D.saveDrill(drill);
   render();
+  say(correct ? 'Richtig.' : `Nicht ganz. Richtig ist: ${plain(solution(drill.ans.item)).replace(/<[^>]+>/g, '')}`);
   if (correct) autoNext = setTimeout(nextItem, 1300);
 }
 
@@ -661,10 +682,10 @@ function ueben() {
       : md(it.s).replace('___', '<span class="blank">___</span>');
     body = `
       <p class="qs">${sentence}</p>
-      <div class="opts ${it.o.every(o => o.length <= 7) ? 'short' : ''}">
+      <div class="opts ${it.o.every(o => o.length <= 7) ? `short ${it.o.length === 4 ? 'four' : ''}` : ''}">
         ${d.prep.order.map(i => {
           const cls = !a ? '' : it.o[i] === it.a ? 'right' : i === d.prep.chosen ? 'wrong' : 'dim';
-          return `<button class="opt ${cls}" data-pick="${i}" ${a ? 'disabled' : ''}>${it.o[i]}</button>`;
+          return `<button class="opt ${cls}" data-pick="${i}" ${a ? 'disabled' : ''}>${it.o[i]}${cls === 'right' ? ic('check') : cls === 'wrong' ? ic('x') : ''}</button>`;
         }).join('')}
       </div>`;
   } else {
@@ -680,20 +701,20 @@ function ueben() {
       <div class="pool">${p.pool.map(ci => p.picked.includes(ci) ? '' : `<button class="chip" data-chip="${ci}">${it.w[ci]}</button>`).join('')}</div>
       <button class="btn" data-action="check" ${p.picked.length < it.w.length ? 'disabled' : ''}>Prüfen</button>`}`;
   }
-  const feedback = !a ? '' : `
+  const feedback = !a ? '' : `<div class="dock">
     <div class="fb ${a.correct ? 'ok' : 'bad'}">
       <b>${a.correct ? 'Richtig!' : 'Nicht ganz.'}</b>
       ${!a.correct && (it.t === 'o' || !it.s.includes('___')) ? `<p>Richtig: ${solution(it)}</p>` : ''}
       <p class="small">${it.e}</p>
       ${!a.correct && itemTopic(it) ? `<button class="linkbtn" data-topic="${itemTopic(it)}">Erklärung ansehen ›</button>` : ''}
     </div>
-    <button class="btn ${a.correct ? 'ghost' : ''}" data-action="next">Weiter</button>`;
-  return `
+    <button class="btn ${a.correct ? 'ghost' : ''}" data-action="next">Weiter</button></div>`;
+  return `<div class="qpage">
     <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button>${d.kind === 'frei' ? `<span class="mute small">${D.score(run).right} richtig · <button class="linkbtn" data-action="freiStop">Beenden</button></span>` : `<span class="mute small">${pos} / ${run.queue.length}</span>`}</div>
     ${d.kind === 'frei' ? '' : `<div class="qbar"><i style="width:${Math.round(100 * run.pos / run.queue.length)}%"></i></div>`}
     <p class="mute small" style="margin-top:10px">${again ? 'Nochmal, diesmal sitzt es' : d.info.title}</p>
     ${body}
-    ${feedback}`;
+    ${feedback}</div>`;
 }
 
 function resultView() {
@@ -830,9 +851,9 @@ function synonyme() {
     <h2 style="margin-top:24px">Wörter nachschlagen</h2>
     <input class="search" id="synSearch" type="search" placeholder="Wort suchen, z.B. wichtig" autocomplete="off" aria-label="Wort suchen">
     <div id="synList">${SYN.map(p => `
-      <section class="card syngroup"><span class="mute small">${p.titel}</span>
+      <details class="card syngroup"><summary class="ghead"><b>${p.titel}</b><span class="small mute">${p.worte.filter(x => known.has(x.id)).length} von ${p.worte.length}</span>${ic('right', 'chev')}</summary>
         ${p.worte.map(x => `<details data-find="${`${x.w} ${x.s}`.toLowerCase()}"><summary>${x.w} <span class="mute">→</span> <b>${x.s}</b>${known.has(x.id) ? ' <span class="ok">✓</span>' : ''}</summary><p class="small">${x.satz}<br><span class="mute">${x.info}</span></p></details>`).join('')}
-      </section>`).join('')}</div>
+      </details>`).join('')}</div>
     <p class="small mute" id="synNone" hidden>Das Wort ist noch nicht dabei. Sag Claude Bescheid, dann kommt es dazu.</p>`;
 }
 
@@ -843,6 +864,7 @@ function filterSyn(text) {
     let hit = false;
     for (const d of sec.querySelectorAll('details')) { d.hidden = !d.dataset.find.includes(q); if (!d.hidden) hit = true; }
     sec.hidden = !hit; any ||= hit;
+    sec.open = !!q && hit; // a search opens the groups with a hit
   }
   document.getElementById('synNone').hidden = any;
 }
@@ -874,7 +896,7 @@ function esel() {
     ${p ? `<div class="card"><span class="mute small">Als Nächstes · ${p.bruecken.length} Eselsbrücken</span><h2>${p.titel}</h2><button class="btn lemon-btn" data-esel="${p.id}">Karten lernen</button></div>` : ''}
     ${n ? '<button class="btn ghost" data-action="eselPractice">Gemischt üben</button>' : ''}
     <h2 style="margin-top:24px">Alle Pakete</h2>
-    ${ESEL.map(x => `<button class="card cardbtn" data-esel="${x.id}" style="margin:8px 0"><b>${x.titel}</b>${E.isDone(st, x.id) ? ' <span class="ok">✓</span>' : ''}<br><span class="small mute">${x.bruecken.length} Eselsbrücken</span><span class="chev" aria-hidden="true">›</span></button>`).join('')}`;
+    <div class="card rows">${ESEL.map(x => `<button class="rowbtn" data-esel="${x.id}"><b>${x.titel}${E.isDone(st, x.id) ? ` <span class="ok">${ic('check')}<span class="vh">geschafft</span></span>` : ''}</b><span class="small mute">${x.bruecken.length} Eselsbrücken</span>${ic('right', 'chev')}</button>`).join('')}</div>`;
 }
 
 function karten() {
@@ -1028,7 +1050,7 @@ function lesen() {
     <div class="card"><h2>Begriffe aus dem Text</h2>
       <ul class="bridges">${t.begriffe.map(b => `<li><b>${b.wort}:</b> ${b.erkl}</li>`).join('')}</ul></div>
     <div class="card"><b class="small">Quellen</b>
-      <ul class="small">${t.quellen.map(q => `<li><a href="${q.url}" target="_blank" rel="noopener">${q.name}</a></li>`).join('')}</ul></div>
+      <ul class="links">${t.quellen.map(q => `<li><a href="${q.url}" target="_blank" rel="noopener">${q.name}</a></li>`).join('')}</ul></div>
     ${l.fromRound && state.current
       ? '<button class="btn lemon-btn" data-action="readToTalk">Weiter: 1 Minute zusammenfassen</button>'
       : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt in 1 Minute zusammenfassen</button><button class="btn ghost" data-action="readQuit">Zum Start</button>'}`;
@@ -1135,7 +1157,7 @@ function skala() {
       <p class="small">Leise: Auswertung von 190 Studien. Durchschnitt 238 bei Sachtexten, die meisten Erwachsenen liegen zwischen 175 und 300.</p>
       <p class="small">Laut: deutsche Leser von 18 bis 35 Jahren. Durchschnitt 179, untere Normalgrenze 142. Unsere Texte haben längere Wörter, darum liegt die Skala etwa 9 % tiefer.</p>
       <p class="small mute">"Gut" und "Sehr gut" gibt es in den Studien nicht. Diese Grenzen sind aus der Streuung abgeleitet.</p>
-      <ul class="small"><li><a href="https://doi.org/10.1016/j.jml.2019.104047" target="_blank" rel="noopener">Brysbaert 2019, Journal of Memory and Language</a></li>
+      <ul class="links"><li><a href="https://doi.org/10.1016/j.jml.2019.104047" target="_blank" rel="noopener">Brysbaert 2019, Journal of Memory and Language</a></li>
       <li><a href="https://doi.org/10.1167/iovs.11-8284" target="_blank" rel="noopener">Trauzettel-Klosinski und Dietz 2012, IReST</a></li></ul></div>`;
 }
 
@@ -1492,7 +1514,7 @@ function sprechen() {
     <div class="times" role="group" aria-label="Länge wählen">
       ${P.LENGTHS.map(l => {
         const open = P.availableLengths(sp).includes(l) || t.boss;
-        return `<button class="time" ${open ? `data-len="${l}"` : 'disabled'} aria-pressed="${l === t.length}">${open ? l : '🔒'}<small>Sek</small></button>`;
+        return `<button class="time" ${open ? `data-len="${l}"` : 'disabled'} aria-pressed="${l === t.length}">${open ? l : ic('lock')}<small>Sek</small></button>`;
       }).join('')}
     </div>
     <div class="card tipcard"><b class="small">So geht's</b>
@@ -1579,10 +1601,8 @@ function wissen() {
     <button class="btn lemon-btn" data-go="esel">Eselsbrücken üben</button>
     ${groups.map(w => `
       <h2 style="margin-top:22px">${w.name}</h2>
-      ${TOPICS.filter(t => t.world === w.id).map(t => `
-        <button class="card cardbtn" data-topic="${t.id}" style="margin:8px 0">
-          <b>${t.title}</b><br><span class="small mute">${t.short}</span><span class="chev" aria-hidden="true">›</span>
-        </button>`).join('')}`).join('')}`;
+      <div class="card rows">${TOPICS.filter(t => t.world === w.id).map(t => `
+        <button class="rowbtn" data-topic="${t.id}"><b>${t.title}</b><span class="small mute">${t.short}</span>${ic('right', 'chev')}</button>`).join('')}</div>`).join('')}`;
 }
 
 function thema() {
@@ -1594,7 +1614,7 @@ function thema() {
     <div class="card explain">${t.what}</div>
     <div class="card tipcard"><b class="small">Eselsbrücken</b>
       <ul class="bridges">${t.bridges.map(b => `<li>${b}</li>`).join('')}</ul>
-      ${topicBack === 'ueben' ? '' : E.packsFor(t.id).map(p => `<button class="btn" data-esel="${p.id}">Üben: ${p.titel}</button>`).join('')}</div>
+      ${topicBack === 'ueben' ? '' : E.packsFor(t.id).map((p, i) => `<button class="btn ${i ? 'ghost' : ''}" data-esel="${p.id}">Üben: ${p.titel}</button>`).join('')}</div>
     <div class="card"><b class="small">Beispiele</b>
       <ul class="bridges">${t.examples.map(x => `<li>${x}</li>`).join('')}</ul></div>
     ${t.traps ? `<div class="card"><b class="small">Achtung, Falle</b><p>${t.traps}</p></div>` : ''}
@@ -1621,7 +1641,7 @@ function startTicker() {
       document.getElementById('timer').classList.add('over');
       ring.style.strokeDashoffset = '628.3';
       const btn = document.getElementById('doneBtn');
-      if (btn && btn.textContent !== 'Weiter') btn.textContent = 'Weiter';
+      if (btn && btn.textContent !== 'Weiter') { btn.textContent = 'Weiter'; btn.classList.remove('ghost'); }
     }
   };
   update();
@@ -1751,7 +1771,7 @@ const actions = {
   freeGrammar() { startDrill('frei', null, null, false); },
   drillQuit() {
     if (drill.kind === 'frei' && drill.view === 'q') return actions.freiStop();
-    if (drill.view === 'q' && drill.run.pos > 0) toast('Gespeichert. Du kannst später hier weitermachen.');
+    if (drill.view === 'q' && drill.run.pos > 0) toast('Gespeichert, später geht es hier weiter.');
     leaveDrill();
   },
   start() {
@@ -1831,6 +1851,7 @@ $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
   const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-len],[data-ans],[data-mode],[data-weak]');
   if (!el) return;
+  goingBack = el.textContent.trim().startsWith('‹');
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
   else if (el.dataset.weak) startDrill('schwach', el.dataset.weak, null, false);
@@ -1844,6 +1865,7 @@ $app.addEventListener('click', e => {
   else if (el.dataset.len) { talk.length = Number(el.dataset.len); render(); }
   else if (el.dataset.ans) { const [q, o] = el.dataset.ans.split('-').map(Number); lese.answers[q] = o; render(); }
   else actions[el.dataset.action]?.();
+  goingBack = false;
 });
 
 // 'play' does not bubble, so it is caught on the way down.

@@ -1,10 +1,10 @@
 // Offline cache for the app shell. deploy.sh stamps VERSION; a new value makes iOS install fresh files.
-const VERSION = '20261216-1118';
+const VERSION = '20261216-1159';
 const CACHE = 'ika-deutsch-' + VERSION;
 const ASSETS = [
   './', 'index.html', 'manifest.json', 'css/app.css',
   'js/app.js', 'js/session.js', 'js/store.js', 'js/sync.js', 'js/game.js', 'js/version.js',
-  'js/drill.js', 'js/cards.js', 'js/speak.js', 'js/content/themen.js', 'js/reading.js', 'js/aloud.js', 'js/syn.js', 'js/practice.js', 'js/content/wowohin.js', 'js/esel.js', 'js/content/esel.js', 'js/content/synonyme.js', 'js/content/texte.js', 'js/content/texte/psychologie.js', 'js/content/texte/marketing.js', 'js/content/texte/ki.js', 'js/content/texte/philosophie.js', 'js/content/texte/gesetze.js', 'js/content/lang/teil1.js', 'js/content/lang/teil2.js', 'js/content/w1.js', 'js/content/w2.js', 'js/content/w3.js', 'js/content/w4.js', 'js/content/w5.js', 'js/content/w6.js', 'js/content/wissen.js',
+  'js/drill.js', 'js/cards.js', 'js/speak.js', 'js/content/themen.js', 'js/reading.js', 'js/aloud.js', 'js/syn.js', 'js/practice.js', 'js/icons.js', 'js/content/wowohin.js', 'js/esel.js', 'js/content/esel.js', 'js/content/synonyme.js', 'js/content/texte.js', 'js/content/texte/psychologie.js', 'js/content/texte/marketing.js', 'js/content/texte/ki.js', 'js/content/texte/philosophie.js', 'js/content/texte/gesetze.js', 'js/content/lang/teil1.js', 'js/content/lang/teil2.js', 'js/content/w1.js', 'js/content/w2.js', 'js/content/w3.js', 'js/content/w4.js', 'js/content/w5.js', 'js/content/w6.js', 'js/content/wissen.js',
   'fonts/archivo-latin.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
