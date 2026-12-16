@@ -1282,7 +1282,7 @@ function setScrollTempo(by) {
   scroller.wpm = A.clampScroll(scroller.wpm + by);
   const el = document.getElementById('promptWpm');
   el.textContent = scroller.wpm;
-  el.animate([{ background: '#FFE45C', transform: 'scale(1.35)' }, { background: 'transparent', transform: 'none' }], 450);
+  el.animate([{ background: '#FFBA00', transform: 'scale(1.35)' }, { background: 'transparent', transform: 'none' }], 450);
 }
 
 function finishRead() {
