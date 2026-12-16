@@ -9,7 +9,7 @@ import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
 import { ic } from './icons.js';
-import { axis, turns, dropAt } from './swipe.js';
+import { axis, turns, dropAt, fromEdge } from './swipe.js';
 import { walk, previous } from './trail.js';
 import * as T from './practice.js';
 import * as R from './reading.js';
@@ -184,7 +184,6 @@ function render() {
   painted = key; way = 'fade';
   document.body.classList.toggle('ruhig', screen === 'tempo' || (screen === 'lesen' && ['read', 'laut'].includes(lese?.phase)));
   renderNav();
-  document.body.classList.toggle('haltbar', !!swipeTargets().prev?.back);
   afterRender();
   if (screen === 'runde') startTicker();
 }
@@ -2017,24 +2016,14 @@ function place(x) {
 }
 function dropTo(at) { $nav.style.setProperty('--tab', String(at)); }
 
-// Going back needs a short hold first, so scrolling never does it by accident. The page lifts when it is ready.
-const HOLD_MS = 70;
-function lift(on) {
-  if (on) $app.style.transformOrigin = `50% ${scrollY + innerHeight / 2}px`;   // the page can be long, shrink around what is visible
-  document.body.classList.toggle('gehoben', on);
-}
-
 document.addEventListener('touchstart', e => {
   if (drag && e.touches.length > 1) { endDrag(true); return; }
   if (sliding || e.touches.length > 1 || e.target.closest('input, textarea, audio')) return;
   const p = e.touches[0];
   drag = { x0: p.clientX, y0: p.clientY, last: [[p.clientX, e.timeStamp]], bar: !!e.target.closest('#nav'), screen };
   drag.to = drag.bar ? {} : swipeTargets();
-  if (drag.to.prev?.back) {
-    const d = drag;
-    d.ready = false;
-    d.timer = setTimeout(() => { if (drag === d && screen === d.screen) { d.ready = true; lift(true); } }, HOLD_MS);
-  }
+  // Going back starts at the left edge only, so scrolling never does it by accident.
+  if (drag.to.prev?.back && !fromEdge(p.clientX, innerWidth)) drag = null;
 }, { passive: true });
 
 document.addEventListener('touchmove', e => {
@@ -2043,7 +2032,7 @@ document.addEventListener('touchmove', e => {
   if (!drag.on) {
     const a = axis(dx, p.clientY - drag.y0);
     if (!a) return;
-    if (a === 'y' || screen !== drag.screen || drag.ready === false) { endDrag(true); return; }
+    if (a === 'y' || screen !== drag.screen) { drag = null; return; }
     drag.on = true; drag.x0 = p.clientX;          // start from here, so the page does not jump
     if (!drag.bar && !drag.to.prev && !drag.to.next) { drag = null; return; }
     drag.width = innerWidth; drag.at = tabNow();
@@ -2067,7 +2056,6 @@ document.addEventListener('touchmove', e => {
 
 function endDrag(cancelled) {
   const d = drag; drag = null;
-  clearTimeout(d?.timer); lift(false);
   if (!d?.on) return;
   document.body.classList.remove('zieht');
   if (d.bar) {

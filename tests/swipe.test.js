@@ -1,4 +1,4 @@
-import { axis, turns, dropAt } from '../js/swipe.js';
+import { axis, turns, dropAt, fromEdge } from '../js/swipe.js';
 const eq = (a, b) => { if (a !== b) throw new Error(`${a} statt ${b}`); };
 
 Deno.test('a small movement is not a swipe yet, scrolling wins when in doubt', () => {
@@ -9,3 +9,4 @@ Deno.test('a third of the width or a quick flick turns the page', () => {
 });
 Deno.test('moving back at the end cancels', () => { eq(turns(200, -0.5, 375), false); eq(turns(-200, 0.5, 375), false); });
 Deno.test('the drop stays inside the bar', () => { eq(dropAt(0, 340, 4), 0); eq(dropAt(340, 340, 4), 3); eq(dropAt(127.5, 340, 4), 1); });
+Deno.test('only the left 15 % start going back', () => { eq(fromEdge(5, 375), true); eq(fromEdge(56, 375), true); eq(fromEdge(60, 375), false); });

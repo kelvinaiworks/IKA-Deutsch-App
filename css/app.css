@@ -565,9 +565,3 @@ h1 + .opts { margin-top: 16px; }
 .daneben *, .zieht #app * { animation: none !important; }
 .gleitet :is(#app, .daneben) { transition: transform var(--mittel) var(--raus); }
 .zieht .navmark { transition: none; }
-/* Going back: hold, the page lifts, then drag. A long press must not select text there. */
-#app { transition: scale var(--kurz) ease; }
-.gehoben #app { scale: .965; }
-.gleitet #app { transition: transform var(--mittel) var(--raus), scale var(--mittel) var(--raus); }
-.haltbar #app { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.haltbar #app :is(input, textarea) { -webkit-user-select: text; user-select: text; }
