@@ -12,6 +12,7 @@ import W3 from './content/w3.js';
 import W4 from './content/w4.js';
 import W5 from './content/w5.js';
 import W6 from './content/w6.js';
+import { synItems } from './content/synonyme.js';
 
 export const CONTENT = { w1: W1, w2: W2, w3: W3, w4: W4, w5: W5, w6: W6 };
 export const PASS = 0.8;          // levels, boss and placement: 80 % right on the first try
@@ -203,6 +204,7 @@ export function itemById(id) {
   if (!byId) {
     byId = new Map();
     WORLDS.forEach((w, wi) => { for (const it of worldItems(w.id)) byId.set(it.id, { ...it, wi }); });
+    for (const it of synItems()) byId.set(it.id, it);
   }
   return byId.get(id) || null;
 }

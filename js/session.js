@@ -10,18 +10,18 @@ export const BLOCKS = {
   sprechen:     { title: 'Sprech-Challenge', short: 'Sprechen', task: 6, text: 'Ein Thema, ein Timer. Danach anhören und jedes "ähm" antippen.' },
   lesen:        { title: 'Lese-Check', short: 'Lesen', task: 7, text: '' },
   autoscroll:   { title: 'Auto-Scroll-Training', short: 'Tempo', task: 7, text: 'Text läuft wie ein Teleprompter, etwas schneller als dein Tempo. Laut mitlesen.' },
-  buch:         { title: 'Buch-Satzsammler', short: 'Buch', task: 8, text: 'Gute Sätze aus deinem Buch abtippen, sie werden zu Karten.' },
+  synonyme:     { title: 'Synonym-Trainer', short: 'Synonyme', task: 8, text: '10 neue Wörter als Karten, danach der Test.' },
 };
 // Reading comes before speaking: the speaking challenge then summarizes the text just read.
-const ORDER = ['wiederholung', 'grammatik', 'lesen', 'sprechen', 'autoscroll', 'buch'];
+const ORDER = ['wiederholung', 'grammatik', 'synonyme', 'lesen', 'sprechen', 'autoscroll'];
 
 // Minutes per block for each time option. Reading is a full 7 minutes, so only rounds from 15 minutes have it.
 export const TABLE = {
   5:  { wiederholung: 2, sprechen: 3 },
   10: { wiederholung: 2, grammatik: 4, sprechen: 4 },
   15: { wiederholung: 2, grammatik: 3, lesen: 7, sprechen: 3 },
-  20: { wiederholung: 2, grammatik: 4, lesen: 7, sprechen: 4, autoscroll: 3 },
-  30: { wiederholung: 3, grammatik: 7, lesen: 7, sprechen: 5, autoscroll: 4, buch: 4 },
+  20: { wiederholung: 2, grammatik: 3, synonyme: 5, lesen: 7, sprechen: 3 },
+  30: { wiederholung: 3, grammatik: 6, synonyme: 6, lesen: 7, sprechen: 5, autoscroll: 3 },
 };
 
 // Any value is snapped down to the nearest offered option, never below 5.

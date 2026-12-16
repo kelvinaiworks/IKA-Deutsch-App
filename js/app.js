@@ -10,6 +10,8 @@ import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
 import * as R from './reading.js';
 import * as A from './aloud.js';
+import * as Q from './syn.js';
+import { SYN } from './content/synonyme.js';
 import { TEXTE, THEMEN, LANG } from './content/texte.js';
 
 const $app = document.getElementById('app');
@@ -26,6 +28,7 @@ let topicId = null;    // open explanation topic
 let topicBack = 'wissen';
 let lese = null;       // the reading check in progress
 let scroller = null;   // the teleprompter in progress
+let flash = null;      // the synonym flashcards in progress
 let talk = null;       // the speaking challenge in progress
 let drill = null;      // the level, boss or test being played (not stored: closing the app restarts it)
 let autoNext = null;   // timer that moves on after a right answer
@@ -142,7 +145,7 @@ function show(name) {
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
@@ -194,6 +197,11 @@ function home() {
       <span class="small mute">Nur Aufgaben, ohne Runde, so lange du willst</span>
       <span class="chev" aria-hidden="true">›</span>
     </button>`}
+    <button class="card cardbtn" data-go="synonyme">
+      <h2 style="margin:0">Synonym-Trainer</h2>
+      <span class="small mute">${synLine()}</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
     <button class="card cardbtn" data-go="wissen">
       <h2 style="margin:0">Erklärungen und Eselsbrücken</h2>
       <span class="small mute">Fälle, Artikel, Satzbau einfach erklärt</span>
@@ -310,7 +318,7 @@ function runde() {
       </svg>
       <div class="t"><span id="clock">${mmss(b.minutes * 60)}</span><small id="clockLabel">übrig</small></div>
     </div>
-    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : b.id === 'autoscroll' ? scrollCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
+    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : b.id === 'autoscroll' ? scrollCard() : b.id === 'synonyme' ? synCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
       <button class="btn" id="doneBtn" data-action="done">Fertig</button>
@@ -342,7 +350,7 @@ function ende() {
     </div>
     <div class="card">
       <ul class="list">
-        ${last ? last.blocks.map(b => `<li><span>${BLOCKS[b.id].title}</span>
+        ${last ? last.blocks.map(b => `<li><span>${BLOCKS[b.id]?.title || 'Früherer Block'}</span>
           <span class="${b.done ? 'ok' : 'skip'}">${b.done ? '✓ ' + mmss(b.seconds) : b.seconds ? 'abgebrochen' : 'übersprungen'}</span></li>`).join('') : ''}
       </ul>
     </div>
@@ -430,12 +438,24 @@ function reviewCard() {
     </div>`;
 }
 
+// Drills that start from the home screen, not from the level map.
+const HOME_KINDS = ['test', 'review', 'frei', 'syn', 'synfrei'];
+const isSyn = kind => kind === 'syn' || kind === 'synfrei';
+
 function startDrill(kind, wi, li, fromRound) {
   const items = kind === 'test' ? D.placementItems() : kind === 'review' ? C.reviewItems(state.cards, today())
     : kind === 'frei' ? D.freeItems(state.progress.mistakes)
+    : kind === 'syn' ? Q.testItems(Q.packById(wi)) : kind === 'synfrei' ? Q.practiceItems(state.progress.syn)
     : kind === 'boss' ? D.bossItems(wi) : D.levelItems(wi, li);
   if (!items.length) { toast('Gerade nichts zu üben.'); return; }
-  const info = kind === 'frei'
+  const info = kind === 'syn'
+    ? { title: `Test: ${Q.packById(wi).titel}`, world: 'Synonyme',
+        rule: 'Erst 10 Fragen: Welches Synonym passt? Dann 10 Sätze: Welches Wort gehört in die Lücke? Bestanden ab 80 %.',
+        tip: 'Danach kommen die Wörter automatisch in deine Wiederholung, nach 3, 7, 14 und 30 Tagen. So bleiben sie.' }
+    : kind === 'synfrei'
+    ? { title: 'Wörter üben', world: 'Synonyme', rule: `${items.length} Aufgaben aus allen Wörtern, die du schon gelernt hast.`,
+        tip: 'Bau eins davon heute in ein echtes Gespräch ein. Dann gehört es dir.' }
+    : kind === 'frei'
     ? { title: 'Grammatik-Training', world: 'Artikel, Fälle, Satzbau',
         rule: 'Aufgaben aus allen drei Welten, bunt gemischt und ohne Ende. Hör auf, wann du willst, mit "Beenden". Deine Fehler landen in der Wiederholung.',
         tip: 'Sätze, die du früher falsch hattest, kommen öfter dran.' }
@@ -494,7 +514,12 @@ function finishDrill() {
   const sc = D.score(drill.run);
   let progress = state.progress, newlyPassed = false, placement = null;
   let cards = state.cards;
-  if (drill.kind === 'frei') {
+  if (drill.kind === 'syn') {
+    const r = Q.recordTest(progress.syn, cards, Q.packById(drill.wi), drill.run, date);
+    progress = { ...progress, syn: r.syn }; cards = r.cards; newlyPassed = r.newlyPassed;
+  } else if (drill.kind === 'synfrei') {
+    // Practice only: the review cards keep their own rhythm.
+  } else if (drill.kind === 'frei') {
     progress = D.recordMistakes(progress, drill.run);
   } else if (drill.kind === 'review') {
     drill.run.items.forEach((it, i) => { cards = C.grade(cards, it.id, !!drill.run.first[i], date); });
@@ -523,7 +548,7 @@ function finishDrill() {
 }
 
 function leaveDrill() {
-  const back = drill.fromRound && state.current ? 'runde' : ['test', 'review', 'frei'].includes(drill.kind) ? 'home' : 'karte';
+  const back = drill.fromRound && state.current ? 'runde' : isSyn(drill.kind) ? 'synonyme' : HOME_KINDS.includes(drill.kind) ? 'home' : 'karte';
   drill = null;
   show(back);
 }
@@ -535,7 +560,7 @@ function solution(it) {
 
 function ueben() {
   const d = drill;
-  const backLabel = d.fromRound && state.current ? '‹ Runde' : ['test', 'review', 'frei'].includes(d.kind) ? '‹ Start' : '‹ Karte';
+  const backLabel = d.fromRound && state.current ? '‹ Runde' : isSyn(d.kind) ? '‹ Synonyme' : HOME_KINDS.includes(d.kind) ? '‹ Start' : '‹ Karte';
   if (d.view === 'rule') return `
     <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${d.info.world}</span></div>
     <h1>${d.info.title}</h1>
@@ -558,7 +583,7 @@ function ueben() {
       : md(it.s).replace('___', '<span class="blank">___</span>');
     body = `
       <p class="qs">${sentence}</p>
-      <div class="opts ${it.o.every(o => o.length <= 12) ? 'short' : ''}">
+      <div class="opts ${it.o.every(o => o.length <= 7) ? 'short' : ''}">
         ${d.prep.order.map(i => {
           const cls = !a ? '' : it.o[i] === it.a ? 'right' : i === d.prep.chosen ? 'wrong' : 'dim';
           return `<button class="opt ${cls}" data-pick="${i}" ${a ? 'disabled' : ''}>${it.o[i]}</button>`;
@@ -603,7 +628,7 @@ function resultView() {
       <ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul>
       <p class="small mute">Diese Sätze kommen später in deine Wiederholung.</p>
     </div>` : '';
-  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : ['test', 'review', 'frei'].includes(d.kind) ? 'Zum Start' : 'Zur Karte'}</button>`;
+  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : isSyn(d.kind) ? 'Zu den Synonymen' : HOME_KINDS.includes(d.kind) ? 'Zum Start' : 'Zur Karte'}</button>`;
 
   if (d.kind === 'frei') return `
     <div class="bar"><span></span></div>
@@ -612,6 +637,20 @@ function resultView() {
     ${wrongList}
     <button class="btn ghost" data-action="drillAgain">Weiter trainieren</button>
     ${back}`;
+
+  if (isSyn(d.kind)) {
+    const wrong = [...new Set(r.wrong.map(it => it.id))].map(id => SYN.flatMap(p => p.worte).find(x => x.id === id));
+    const ok = d.kind === 'synfrei' || r.passed;
+    return `
+    <div class="bar"><span></span></div>
+    <h1>${d.kind === 'synfrei' ? 'Gut geübt!' : r.passed ? '10 Wörter gelernt!' : 'Noch nicht ganz.'}</h1>
+    <p class="mute">${r.right} von ${r.total} beim ersten Versuch richtig.${ok ? '' : ` Du brauchst ${need}. Schau dir die Karten nochmal an.`}</p>
+    ${r.xp ? `<div class="card deep"><b class="big lemon">+${r.xp} XP</b><p class="small">Das nächste Paket gibt es morgen.</p></div>` : ''}
+    ${wrong.length ? `<div class="card"><h2>Diese sitzen noch nicht</h2><ul class="fixlist">${wrong.map(x => `<li>${x.w}: <b>${x.s}</b><br><span class="small mute">${x.satz}</span></li>`).join('')}</ul>${d.kind === 'syn' && r.passed ? '<p class="small mute">Sie kommen morgen in deine Wiederholung.</p>' : ''}</div>` : ''}
+    ${ok ? '' : '<button class="btn" data-action="flashStart">Karten nochmal ansehen</button>'}
+    ${d.kind === 'syn' && r.passed ? '' : `<button class="btn ghost" data-action="drillAgain">${d.kind === 'syn' ? 'Test wiederholen' : 'Nochmal üben'}</button>`}
+    ${back}`;
+  }
 
   if (d.kind === 'review') {
     const st = C.deckStats(state.cards, today());
@@ -654,6 +693,92 @@ function resultView() {
     ${passed && n && D.hasContent(n.wi) ? `<button class="btn" data-action="drillNext">Weiter: ${n.title}</button>` : ''}
     <button class="btn ${passed ? 'ghost' : ''}" data-action="drillAgain">${passed ? 'Nochmal spielen' : 'Nochmal versuchen'}</button>
     ${back}`;
+}
+
+/* ---------- synonym trainer ---------- */
+
+function synLine() {
+  const syn = state.progress.syn, n = Q.learned(syn).length, p = Q.nextPack(syn);
+  const count = n ? ` · ${n} gelernt` : '';
+  return Q.doneToday(syn, today()) ? `Heute geschafft${count}` : p ? `10 neue Wörter: ${p.titel}${count}` : `Alle ${n} Wörter gelernt`;
+}
+
+// Today's step; used on the trainer page and inside a round.
+function synCard() {
+  const syn = state.progress.syn, p = Q.nextPack(syn), done = Q.doneToday(syn, today()), n = Q.learned(syn).length;
+  const practice = n ? `<button class="btn ${done || !p ? '' : 'ghost'}" data-action="synPractice">Gelernte Wörter üben</button>` : '';
+  if (done || !p) return `
+    <div class="card">
+      <h2>${p ? 'Paket für heute geschafft!' : 'Alle Wörter gelernt!'}</h2>
+      <p class="small mute">${p ? `Morgen kommt: ${p.titel}.` : 'Sag Claude Bescheid, dann kommt die nächste Ladung.'}</p>
+      ${practice}
+    </div>`;
+  return `
+    <div class="card">
+      <span class="mute small">Paket ${SYN.indexOf(p) + 1} von ${SYN.length} · 10 Wörter</span>
+      <h2>${p.titel}</h2>
+      <button class="btn lemon-btn" data-action="flashStart">Karten lernen</button>
+      <button class="linkbtn" data-action="synTest">Ich kann sie schon, direkt zum Test ›</button>
+      ${practice}
+    </div>`;
+}
+
+function synonyme() {
+  const known = new Set(Q.learned(state.progress.syn).map(x => x.id));
+  return `
+    <div class="bar"><button class="icon-btn" data-go="${state.current ? 'runde' : 'home'}">${state.current ? '‹ Runde' : '‹ Start'}</button><span class="mute small">${known.size} von ${SYN.length * 10} gelernt</span></div>
+    <h1>Synonym-Trainer</h1>
+    <p class="mute">Jeden Tag 10 bessere Wörter. Erst Karten, dann der Test.</p>
+    ${synCard()}
+    <h2 style="margin-top:24px">Wörter nachschlagen</h2>
+    <input class="search" id="synSearch" type="search" placeholder="Wort suchen, z.B. wichtig" autocomplete="off" aria-label="Wort suchen">
+    <div id="synList">${SYN.map(p => `
+      <section class="card syngroup"><span class="mute small">${p.titel}</span>
+        ${p.worte.map(x => `<details data-find="${`${x.w} ${x.s}`.toLowerCase()}"><summary>${x.w} <span class="mute">→</span> <b>${x.s}</b>${known.has(x.id) ? ' <span class="ok">✓</span>' : ''}</summary><p class="small">${x.satz}<br><span class="mute">${x.info}</span></p></details>`).join('')}
+      </section>`).join('')}</div>
+    <p class="small mute" id="synNone" hidden>Das Wort ist noch nicht dabei. Sag Claude Bescheid, dann kommt es dazu.</p>`;
+}
+
+function filterSyn(text) {
+  const q = text.trim().toLowerCase();
+  let any = false;
+  for (const sec of document.querySelectorAll('.syngroup')) {
+    let hit = false;
+    for (const d of sec.querySelectorAll('details')) { d.hidden = !d.dataset.find.includes(q); if (!d.hidden) hit = true; }
+    sec.hidden = !hit; any ||= hit;
+  }
+  document.getElementById('synNone').hidden = any;
+}
+
+function startFlash() {
+  const pack = Q.nextPack(state.progress.syn);
+  if (!pack || Q.doneToday(state.progress.syn, today())) { show('synonyme'); return; }
+  flash = { pack, queue: [...pack.worte], known: 0, fromRound: !!state.current };
+  show('karten');
+}
+
+function karten() {
+  const f = flash, x = f.queue[0];
+  const back = `<button class="icon-btn" data-action="flashQuit">${f.fromRound && state.current ? '‹ Runde' : '‹ Synonyme'}</button>`;
+  if (!x) return `
+    <div class="bar">${back}<span></span></div>
+    <h1>Alle 10 gesehen!</h1>
+    <p class="mute">Jetzt der Test: 10 Fragen und 10 Sätze, etwa 3 Minuten.</p>
+    <button class="btn lemon-btn" data-action="synTest">Test starten</button>
+    <button class="btn ghost" data-action="flashStart">Karten nochmal</button>`;
+  return `
+    <div class="bar">${back}<span class="mute small">${f.known} von 10 gemerkt</span></div>
+    <div class="qbar"><i style="width:${f.known * 10}%"></i></div>
+    <button class="flip" id="flip" data-action="flashFlip" aria-label="Karte umdrehen">
+      <span class="flipin">
+        <span class="face front"><small class="mute">${f.pack.gruppe}</small><b>${x.w}</b><small class="mute">Überleg kurz, dann tippen</small></span>
+        <span class="face rear" aria-hidden="true"><small>statt "${x.w}"</small><b>${x.s}</b><span class="ex">${x.satz}</span><small>${x.info}</small></span>
+      </span>
+    </button>
+    <div class="row" id="flashBtns" style="visibility:hidden">
+      <button class="btn ghost" data-action="flashAgain">Nochmal</button>
+      <button class="btn" data-action="flashKnow">Gemerkt</button>
+    </div>`;
 }
 
 /* ---------- reading check ---------- */
@@ -1350,6 +1475,18 @@ const actions = {
   loudGo() { keepAwake(true); const o = lese.laut; Object.assign(o, { frames: [], text: '', srError: null, result: null }); startAudio(o, { screen: 'lesen', onStart: () => { lese.phase = 'laut'; }, onReady: finishLoud }); },
   loudStop() { stopAudio(false); },
   skala() { show('skala'); },
+  flashStart() { drill = null; startFlash(); },
+  flashFlip() {
+    const on = document.getElementById('flip').classList.toggle('on');
+    document.querySelector('.front').setAttribute('aria-hidden', on);
+    document.querySelector('.rear').setAttribute('aria-hidden', !on);
+    document.getElementById('flashBtns').style.visibility = 'visible';
+  },
+  flashKnow() { flash.queue.shift(); flash.known++; render(); },
+  flashAgain() { flash.queue.push(flash.queue.shift()); render(); },
+  flashQuit() { const back = flash.fromRound && state.current ? 'runde' : 'synonyme'; flash = null; show(back); },
+  synTest() { const p = Q.nextPack(state.progress.syn); if (p) startDrill('syn', p.id, null, !!state.current); },
+  synPractice() { startDrill('synfrei', null, null, !!state.current); },
   scrollStart() { startScroll(); },
   scrollPause() { scroller.paused = !scroller.paused; document.getElementById('promptPause').textContent = scroller.paused ? 'Weiter' : 'Pause'; },
   scrollSlower() { setScrollTempo(-A.SCROLL_STEP); },
@@ -1519,6 +1656,8 @@ $app.addEventListener('click', e => {
   else if (el.dataset.ans) { const [q, o] = el.dataset.ans.split('-').map(Number); lese.answers[q] = o; render(); }
   else actions[el.dataset.action]?.();
 });
+
+$app.addEventListener('input', e => { if (e.target.id === 'synSearch') filterSyn(e.target.value); });
 
 $app.addEventListener('change', async e => {
   if (e.target.dataset.zeit) {

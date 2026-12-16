@@ -76,7 +76,8 @@ export function totalXp(state) {
   const rounds = state.history.reduce((s, h) => s + roundXp(h), 0);
   const levels = Object.keys(state.progress.levels || {}).length * XP_LEVEL;
   const bosses = Object.keys(state.progress.bosses || {}).length * XP_BOSS;
-  return rounds + levels + bosses;
+  const syn = Object.keys(state.progress.syn?.packs || {}).length * XP_LEVEL;
+  return rounds + levels + bosses + syn;
 }
 
 export function rankFor(xp) {

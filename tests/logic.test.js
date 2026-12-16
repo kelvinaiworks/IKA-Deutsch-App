@@ -109,3 +109,9 @@ Deno.test('migrate fills missing fields from old backups', () => {
   assertEquals(m.settings.lastMinutes, 15);
   assertEquals(m.history.length, 1);
 });
+
+Deno.test('synonyms are in the 20 and 30 minute rounds, the book block is gone', () => {
+  const ids = m => buildRound(m, { date: '2026-12-16' }).blocks.map(b => b.id);
+  assertEquals([5, 10, 15, 20, 30].map(m => ids(m).includes('synonyme')), [false, false, false, true, true]);
+  assertEquals(ids(30).includes('buch'), false);
+});
