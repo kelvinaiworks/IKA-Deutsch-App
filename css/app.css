@@ -305,3 +305,7 @@ p { margin: 6px 0; }
 .syngroup summary::-webkit-details-marker { display: none; }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { .flipin { transition: none; } }
+/* Eselsbrücken cards: a whole sentence instead of one word */
+.flip.long .face b { font-size: 25px; line-height: 1.25; }
+.flip.long .face .hook { font-size: 23px; line-height: 1.4; font-weight: 500; }
+.flip.long .face .hook b { font-size: inherit; line-height: inherit; }

@@ -2,6 +2,10 @@
 // Each topic: id, world (w1-w6), title, short (one line for the list), what (explanation html),
 // bridges (Eselsbrücken), examples (business/uni sentences), traps (optional), src (optional links).
 
+import { ESEL } from './esel.js';
+
+const hooks = id => ESEL.find(p => p.id === id).bruecken.map(b => b.merk.replace(/\*(.+?)\*/g, '<b>$1</b>'));
+
 export const TOPICS = [
   {
     id: 'faelle', world: 'w2', title: 'Die 4 Fälle', short: 'Wer, wen, wem, wessen: wer spielt welche Rolle im Satz?',
@@ -407,6 +411,69 @@ export const TOPICS = [
     examples: ['Wann haben Sie zuletzt eine Werbe-Mail zu Ende gelesen?', 'Mein Vorschlag: Wir starten am Montag mit dem Test.'],
     traps: '"Ich begrüße Sie herzlich willkommen" mischt zwei Sätze. Richtig: Ich heiße Sie herzlich willkommen, oder: Ich begrüße Sie herzlich.',
     src: [{ name: 'Wikipedia: Storytelling', url: 'https://de.wikipedia.org/wiki/Storytelling' }],
+  },
+  /* ---------- spelling and common slips: the hooks come from the Eselsbrücken trainer ---------- */
+  {
+    id: 'rs-paare', world: 'rs', title: 'das/dass, seit/seid, wieder/wider', short: 'Wörter, die gleich klingen, aber anders geschrieben werden.',
+    what: `<p>Diese Paare klingen <b>gleich</b>. Das Ohr hilft also nicht, nur die Bedeutung. Für jedes Paar gibt es eine kurze Probe.</p>
+      <table class="gtable">
+        <tr><th>Paar</th><th>Probe</th></tr>
+        <tr><td>das / dass</td><td>Passt dieses oder welches? Dann das.</td></tr>
+        <tr><td>seit / seid</td><td>Geht es um Zeit? Dann seit.</td></tr>
+        <tr><td>wider / wieder</td><td>Heißt es gegen? Dann wider.</td></tr>
+        <tr><td>end- / ent-</td><td>Geht es um das Ende? Dann end-.</td></tr>
+      </table>`,
+    bridges: hooks('rsp'),
+    examples: ['Ich denke, <b>dass</b> <b>das</b> Angebot passt.', '<b>Seit</b> Montag <b>seid</b> ihr im Team.', 'Da muss ich Ihnen <b>widersprechen</b>.'],
+    traps: 'Die Probe "Seit bei Zeit" passt fast immer, aber nicht ganz: Auch der Duden sagt, sie hat ihre Tücken. Sicher ist: seid gehört nur zu "ihr" (und zum Befehl: Seid leise!).',
+    src: [{ name: 'Duden: seid oder seit', url: 'https://www.duden.de/sprachwissen/sprachratgeber/seid-oder-seit' }, { name: 'Karrierebibel: Eselsbrücken', url: 'https://karrierebibel.de/eselsbruecken/' }, { name: 'Merksprüche-Sammlung', url: 'https://de-academic.com/dic.nsf/dewiki/945381' }],
+  },
+  {
+    id: 'rs-woerter', world: 'rs', title: 'Wörter, die fast jeder falsch schreibt', short: 'gar nicht, nämlich, Standard, Rhythmus, Grüße.',
+    what: `<p>Ein paar Wörter fallen in jeder E-Mail auf, wenn sie falsch sind. Hier lohnt es sich, sie einmal richtig auswendig zu lernen.</p>
+      <p><b>ss oder ß?</b> Nach einem kurzen Vokal ss (Fluss, muss), nach einem langen Vokal oder Doppellaut ß (Straße, weiß).</p>`,
+    bridges: hooks('rsw'),
+    examples: ['Mit freundlichen <b>Grüßen</b>', 'Das ist bei uns <b>Standard</b>.', 'Das war mir <b>gar nicht</b> bewusst.'],
+    traps: 'ß steht nur für den scharfen s-Laut. Summt das s (lesen, Reise), bleibt es ein einfaches s.',
+    src: [{ name: 'Karrierebibel: Eselsbrücken', url: 'https://karrierebibel.de/eselsbruecken/' }, { name: 'Merksprüche-Sammlung', url: 'https://de-academic.com/dic.nsf/dewiki/945381' }],
+  },
+  {
+    id: 'rs-gross', world: 'rs', title: 'Groß oder klein?', short: 'etwas Gutes, beim Lesen, abends, heute Abend.',
+    what: `<p>Nomen schreibt man groß. Tückisch ist: Auch Verben und Adjektive können zum Nomen werden. Dann schreibt man sie ebenfalls groß.</p>
+      <table class="gtable">
+        <tr><th>klein</th><th>groß</th></tr>
+        <tr><td>Ich lese gern.</td><td>beim <b>Lesen</b></td></tr>
+        <tr><td>Das ist gut.</td><td>etwas <b>Gutes</b></td></tr>
+        <tr><td>abends</td><td>am <b>Abend</b></td></tr>
+      </table>`,
+    bridges: hooks('rsg'),
+    examples: ['Ich wünsche Ihnen alles <b>Gute</b>.', 'Beim <b>Schreiben</b> höre ich Musik.', 'Wir sehen uns heute <b>Abend</b>.'],
+    traps: 'Ein einfaches Wort wie "anderes" bleibt nach etwas klein: etwas anderes. Groß ist auch erlaubt.',
+    src: [{ name: 'Karrierebibel: Eselsbrücken', url: 'https://karrierebibel.de/eselsbruecken/' }],
+  },
+  {
+    id: 'rs-komma', world: 'rs', title: 'Das Komma', short: 'Vor dass, bei um zu, vor aber.',
+    what: `<p>Das Komma trennt Teile, die für sich stehen. Am wichtigsten ist die Grenze zwischen <b>Hauptsatz und Nebensatz</b>: Dort steht immer ein Komma.</p>
+      <p>Such die Verben. Hat jeder Teil sein eigenes Verb und sein eigenes Subjekt, gehört meist ein Komma dazwischen.</p>`,
+    bridges: hooks('rsk'),
+    examples: ['Ich glaube, dass wir das schaffen.', 'Ich rufe an, um den Termin zu klären.', 'Das ist schnell, aber teuer.'],
+    traps: 'Steht der Nebensatz in der Mitte, braucht er zwei Kommas: Der Kunde, der gestern anrief, hat unterschrieben.',
+    src: [{ name: 'Karrierebibel: Eselsbrücken', url: 'https://karrierebibel.de/eselsbruecken/' }],
+  },
+  {
+    id: 'sauber', world: 'rs', title: 'Fehler, die man hört', short: 'als/wie, scheinbar/anscheinend, dasselbe/das Gleiche.',
+    what: `<p>Diese Fehler fallen beim Sprechen auf, gerade vor Kunden oder auf der Bühne. Viele Menschen machen sie, darum wirkt es stark, wenn du sie <b>nicht</b> machst.</p>
+      <table class="gtable">
+        <tr><th>Wort</th><th>Bedeutung</th></tr>
+        <tr><td>anscheinend</td><td>wahrscheinlich ist es so</td></tr>
+        <tr><td>scheinbar</td><td>es sieht so aus, stimmt aber nicht</td></tr>
+        <tr><td>dasselbe</td><td>ein einziges Ding</td></tr>
+        <tr><td>das Gleiche</td><td>zwei Dinge, die gleich aussehen</td></tr>
+      </table>`,
+    bridges: hooks('rss'),
+    examples: ['Unser Angebot ist günstiger <b>als</b> das andere.', 'Sie brauchen nichts <b>zu</b> zahlen.', 'Das ist die <b>einzige</b> Lösung.'],
+    traps: 'Im Alltag sagen viele "scheinbar" und meinen "anscheinend", oder "du brauchst nicht kommen". Verstanden wirst du trotzdem. In Texten und Vorträgen nimm die genaue Form.',
+    src: [{ name: 'Duden: anscheinend oder scheinbar', url: 'https://www.duden.de/sprachwissen/sprachratgeber/anscheinend-oder-scheinbar' }, { name: 'Karrierebibel: Eselsbrücken', url: 'https://karrierebibel.de/eselsbruecken/' }],
   },
 ];
 

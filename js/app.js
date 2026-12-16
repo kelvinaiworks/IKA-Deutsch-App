@@ -12,6 +12,8 @@ import * as R from './reading.js';
 import * as A from './aloud.js';
 import * as Q from './syn.js';
 import { SYN } from './content/synonyme.js';
+import * as E from './esel.js';
+import { ESEL } from './content/esel.js';
 import { TEXTE, THEMEN, LANG } from './content/texte.js';
 
 const $app = document.getElementById('app');
@@ -145,7 +147,7 @@ function show(name) {
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
@@ -202,9 +204,14 @@ function home() {
       <span class="small mute">${synLine()}</span>
       <span class="chev" aria-hidden="true">›</span>
     </button>
+    <button class="card cardbtn" data-go="esel">
+      <h2 style="margin:0">Eselsbrücken-Trainer</h2>
+      <span class="small mute">${eselLine()}</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
     <button class="card cardbtn" data-go="wissen">
-      <h2 style="margin:0">Erklärungen und Eselsbrücken</h2>
-      <span class="small mute">Fälle, Artikel, Satzbau einfach erklärt</span>
+      <h2 style="margin:0">Erklärungen</h2>
+      <span class="small mute">Fälle, Artikel, Satzbau, Rechtschreibung</span>
       <span class="chev" aria-hidden="true">›</span>
     </button>
     <p class="small mute" style="text-align:center">${all.days} Tage geübt · ${all.rounds} ${all.rounds === 1 ? 'Runde' : 'Runden'} · ${Math.round(all.seconds / 60)} Minuten</p>
@@ -439,16 +446,25 @@ function reviewCard() {
 }
 
 // Drills that start from the home screen, not from the level map.
-const HOME_KINDS = ['test', 'review', 'frei', 'syn', 'synfrei'];
+const HOME_KINDS = ['test', 'review', 'frei', 'syn', 'synfrei', 'esel', 'eselfrei'];
 const isSyn = kind => kind === 'syn' || kind === 'synfrei';
+const isEsel = kind => kind === 'esel' || kind === 'eselfrei';
 
 function startDrill(kind, wi, li, fromRound) {
   const items = kind === 'test' ? D.placementItems() : kind === 'review' ? C.reviewItems(state.cards, today())
     : kind === 'frei' ? D.freeItems(state.progress.mistakes)
     : kind === 'syn' ? Q.testItems(Q.packById(wi)) : kind === 'synfrei' ? Q.practiceItems(state.progress.syn)
+    : kind === 'esel' ? E.testItems(E.packById(wi)) : kind === 'eselfrei' ? E.practiceItems(state.progress.esel)
     : kind === 'boss' ? D.bossItems(wi) : D.levelItems(wi, li);
   if (!items.length) { toast('Gerade nichts zu üben.'); return; }
-  const info = kind === 'syn'
+  const info = kind === 'esel'
+    ? { title: `Test: ${E.packById(wi).titel}`, world: 'Eselsbrücken',
+        rule: `${items.length} Aufgaben. Erst fragt die App jede Eselsbrücke ab, dann benutzt du sie in einem Beispiel. Bestanden ab 80 %.`,
+        tip: 'Sag dir die Eselsbrücke bei jeder Aufgabe kurz im Kopf vor. Danach kommt sie automatisch in deine Wiederholung.' }
+    : kind === 'eselfrei'
+    ? { title: 'Eselsbrücken gemischt', world: 'Eselsbrücken', rule: `${items.length} Aufgaben aus allen Paketen, die du schon geschafft hast.`,
+        tip: 'Gemischt ist schwerer als ein Thema am Stück, und genau deshalb bleibt es besser.' }
+    : kind === 'syn'
     ? { title: `Test: ${Q.packById(wi).titel}`, world: 'Synonyme',
         rule: 'Erst 10 Fragen: Welches Synonym passt? Dann 10 Sätze: Welches Wort gehört in die Lücke? Bestanden ab 80 %.',
         tip: 'Danach kommen die Wörter automatisch in deine Wiederholung, nach 3, 7, 14 und 30 Tagen. So bleiben sie.' }
@@ -517,7 +533,10 @@ function finishDrill() {
   if (drill.kind === 'syn') {
     const r = Q.recordTest(progress.syn, cards, Q.packById(drill.wi), drill.run, date);
     progress = { ...progress, syn: r.syn }; cards = r.cards; newlyPassed = r.newlyPassed;
-  } else if (drill.kind === 'synfrei') {
+  } else if (drill.kind === 'esel') {
+    const r = E.recordTest(progress.esel, cards, E.packById(drill.wi), drill.run, date);
+    progress = { ...progress, esel: r.esel }; cards = r.cards; newlyPassed = r.newlyPassed;
+  } else if (drill.kind === 'synfrei' || drill.kind === 'eselfrei') {
     // Practice only: the review cards keep their own rhythm.
   } else if (drill.kind === 'frei') {
     progress = D.recordMistakes(progress, drill.run);
@@ -548,7 +567,7 @@ function finishDrill() {
 }
 
 function leaveDrill() {
-  const back = drill.fromRound && state.current ? 'runde' : isSyn(drill.kind) ? 'synonyme' : HOME_KINDS.includes(drill.kind) ? 'home' : 'karte';
+  const back = drill.fromRound && state.current ? 'runde' : isSyn(drill.kind) ? 'synonyme' : isEsel(drill.kind) ? 'esel' : HOME_KINDS.includes(drill.kind) ? 'home' : 'karte';
   drill = null;
   show(back);
 }
@@ -560,7 +579,7 @@ function solution(it) {
 
 function ueben() {
   const d = drill;
-  const backLabel = d.fromRound && state.current ? '‹ Runde' : isSyn(d.kind) ? '‹ Synonyme' : HOME_KINDS.includes(d.kind) ? '‹ Start' : '‹ Karte';
+  const backLabel = d.fromRound && state.current ? '‹ Runde' : isSyn(d.kind) ? '‹ Synonyme' : isEsel(d.kind) ? '‹ Eselsbrücken' : HOME_KINDS.includes(d.kind) ? '‹ Start' : '‹ Karte';
   if (d.view === 'rule') return `
     <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${d.info.world}</span></div>
     <h1>${d.info.title}</h1>
@@ -628,7 +647,7 @@ function resultView() {
       <ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul>
       <p class="small mute">Diese Sätze kommen später in deine Wiederholung.</p>
     </div>` : '';
-  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : isSyn(d.kind) ? 'Zu den Synonymen' : HOME_KINDS.includes(d.kind) ? 'Zum Start' : 'Zur Karte'}</button>`;
+  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : isSyn(d.kind) ? 'Zu den Synonymen' : isEsel(d.kind) ? 'Zu den Eselsbrücken' : HOME_KINDS.includes(d.kind) ? 'Zum Start' : 'Zur Karte'}</button>`;
 
   if (d.kind === 'frei') return `
     <div class="bar"><span></span></div>
@@ -649,6 +668,21 @@ function resultView() {
     ${wrong.length ? `<div class="card"><h2>Diese sitzen noch nicht</h2><ul class="fixlist">${wrong.map(x => `<li>${x.w}: <b>${x.s}</b><br><span class="small mute">${x.satz}</span></li>`).join('')}</ul>${d.kind === 'syn' && r.passed ? '<p class="small mute">Sie kommen morgen in deine Wiederholung.</p>' : ''}</div>` : ''}
     ${ok ? '' : '<button class="btn" data-action="flashStart">Karten nochmal ansehen</button>'}
     ${d.kind === 'syn' && r.passed ? '' : `<button class="btn ghost" data-action="drillAgain">${d.kind === 'syn' ? 'Test wiederholen' : 'Nochmal üben'}</button>`}
+    ${back}`;
+  }
+
+  if (isEsel(d.kind)) {
+    const wrong = [...new Set(r.wrong.map(it => E.bridgeOf(it.id)))];
+    const test = d.kind === 'esel', next = E.nextPack(state.progress.esel);
+    return `
+    <div class="bar"><span></span></div>
+    <h1>${!test ? 'Gut geübt!' : r.passed ? 'Eselsbrücken sitzen!' : 'Noch nicht ganz.'}</h1>
+    <p class="mute">${r.right} von ${r.total} beim ersten Versuch richtig.${test && !r.passed ? ` Du brauchst ${need}. Schau dir die Karten nochmal an.` : ''}</p>
+    ${r.xp ? `<div class="card deep"><b class="big lemon">+${r.xp} XP</b><p class="small">${E.packById(d.wi).titel} geschafft.</p></div>` : ''}
+    ${wrong.length ? `<div class="card tipcard"><b class="small">Diese nochmal merken</b><ul class="bridges">${wrong.map(b => `<li>${md(b.merk)}</li>`).join('')}</ul>${test && r.passed ? '<p class="small mute">Sie kommen morgen in deine Wiederholung.</p>' : ''}</div>` : ''}
+    ${test && !r.passed ? `<button class="btn" data-esel="${d.wi}">Karten nochmal ansehen</button>` : ''}
+    ${test && r.passed && next ? `<button class="btn" data-esel="${next.id}">Nächstes Paket: ${next.titel}</button>` : ''}
+    ${test && r.passed ? '' : `<button class="btn ghost" data-action="drillAgain">${test ? 'Test wiederholen' : 'Nochmal üben'}</button>`}
     ${back}`;
   }
 
@@ -753,28 +787,58 @@ function filterSyn(text) {
 function startFlash() {
   const pack = Q.nextPack(state.progress.syn);
   if (!pack || Q.doneToday(state.progress.syn, today())) { show('synonyme'); return; }
-  flash = { pack, queue: [...pack.worte], known: 0, fromRound: !!state.current };
+  flash = { kind: 'syn', total: pack.worte.length, known: 0, fromRound: !!state.current,
+    queue: pack.worte.map(x => ({ top: pack.gruppe, front: x.w, label: `statt "${x.w}"`, back: x.s, ex: x.satz, info: x.info })) };
   show('karten');
+}
+
+function startEsel(id) {
+  const pack = E.packById(id);
+  flash = { kind: 'esel', pack: id, total: pack.bruecken.length, known: 0, fromRound: false,
+    queue: pack.bruecken.map(b => ({ top: pack.titel, front: b.frage, label: b.klassiker ? 'Klassiker' : 'Eselsbrücke', back: md(b.merk), ex: '', info: '', long: true })) };
+  drill = null;
+  show('karten');
+}
+
+/* ---------- Eselsbrücken trainer ---------- */
+
+function eselLine() {
+  const n = E.doneCount(state.progress.esel), p = E.nextPack(state.progress.esel);
+  return p ? `Als Nächstes: ${p.titel}${n ? ` · ${n} von ${ESEL.length} geschafft` : ''}` : `Alle ${ESEL.length} Pakete geschafft`;
+}
+
+function esel() {
+  const st = state.progress.esel, p = E.nextPack(st), n = E.doneCount(st);
+  return `
+    <div class="bar"><button class="icon-btn" data-go="home">‹ Start</button><span class="mute small">${n} von ${ESEL.length} geschafft</span></div>
+    <h1>Eselsbrücken</h1>
+    <p class="mute">Erst Karten zum Merken, dann Aufgaben. So bleibt die Regel im Kopf.</p>
+    ${p ? `<div class="card"><span class="mute small">Als Nächstes · ${p.bruecken.length} Eselsbrücken</span><h2>${p.titel}</h2><button class="btn lemon-btn" data-esel="${p.id}">Karten lernen</button></div>` : ''}
+    ${n ? '<button class="btn ghost" data-action="eselPractice">Gemischt üben</button>' : ''}
+    <h2 style="margin-top:24px">Alle Pakete</h2>
+    ${ESEL.map(x => `<button class="card cardbtn" data-esel="${x.id}" style="margin:8px 0"><b>${x.titel}</b>${E.isDone(st, x.id) ? ' <span class="ok">✓</span>' : ''}<br><span class="small mute">${x.bruecken.length} Eselsbrücken</span><span class="chev" aria-hidden="true">›</span></button>`).join('')}`;
 }
 
 function karten() {
   const f = flash, x = f.queue[0];
-  const back = `<button class="icon-btn" data-action="flashQuit">${f.fromRound && state.current ? '‹ Runde' : '‹ Synonyme'}</button>`;
+  const isE = f.kind === 'esel';
+  const back = `<button class="icon-btn" data-action="flashQuit">${f.fromRound && state.current ? '‹ Runde' : isE ? '‹ Eselsbrücken' : '‹ Synonyme'}</button>`;
   if (!x) return `
     <div class="bar">${back}<span></span></div>
-    <h1>Alle 10 gesehen!</h1>
-    <p class="mute">Jetzt der Test: 10 Fragen und 10 Sätze, etwa 3 Minuten.</p>
-    <button class="btn lemon-btn" data-action="synTest">Test starten</button>
-    <button class="btn ghost" data-action="flashStart">Karten nochmal</button>`;
+    <h1>Alle ${f.total} gesehen!</h1>
+    <p class="mute">Jetzt der Test: ${f.total} Fragen und ${f.total} ${isE ? 'Beispiele' : 'Sätze'}, etwa 3 Minuten.</p>
+    <button class="btn lemon-btn" data-action="${isE ? 'eselTest' : 'synTest'}">Test starten</button>
+    <button class="btn ghost" ${isE ? `data-esel="${f.pack}"` : 'data-action="flashStart"'}>Karten nochmal</button>`;
   return `
-    <div class="bar">${back}<span class="mute small">${f.known} von 10 gemerkt</span></div>
-    <div class="qbar"><i style="width:${f.known * 10}%"></i></div>
-    <button class="flip" id="flip" data-action="flashFlip" aria-label="Karte umdrehen">
+    <div class="bar">${back}<span class="mute small">${f.known} von ${f.total} gemerkt</span></div>
+    <div class="qbar"><i style="width:${100 * f.known / f.total}%"></i></div>
+    <button class="flip${x.long ? ' long' : ''}" id="flip" data-action="flashFlip" aria-label="Karte umdrehen">
       <span class="flipin">
-        <span class="face front"><small class="mute">${f.pack.gruppe}</small><b>${x.w}</b><small class="mute">Überleg kurz, dann tippen</small></span>
-        <span class="face rear" aria-hidden="true"><small>statt "${x.w}"</small><b>${x.s}</b><span class="ex">${x.satz}</span><small>${x.info}</small></span>
+        <span class="face front"><small class="mute">${x.top}</small><b>${x.front}</b><small class="mute">Überleg kurz, dann tippen</small></span>
+        <span class="face rear" aria-hidden="true"><small>${x.label}</small>${x.long ? `<span class="hook">${x.back}</span>` : `<b>${x.back}</b><span class="ex">${x.ex}</span><small>${x.info}</small>`}</span>
       </span>
     </button>
+    ${isE ? '<button class="linkbtn" data-action="eselTest">Direkt zum Test ›</button>' : ''}
     <div class="row" id="flashBtns" style="visibility:hidden">
       <button class="btn ghost" data-action="flashAgain">Nochmal</button>
       <button class="btn" data-action="flashKnow">Gemerkt</button>
@@ -1368,6 +1432,7 @@ function sprechen() {
 // Item ids look like "w2-3-7": world, level, number.
 function itemTopic(it) {
   if (!it.id) return null;
+  if (it.id.startsWith('esel-')) return E.topicOf(it.id);
   const [wid, lv] = it.id.split('-');
   return LEVEL_TOPIC[wid] ? LEVEL_TOPIC[wid][+lv - 1] : null;
 }
@@ -1377,12 +1442,15 @@ function topicFor(wi, li) {
   return w && LEVEL_TOPIC[w.id] ? LEVEL_TOPIC[w.id][li] : null;
 }
 
+const SPELLING = { id: 'rs', name: 'Rechtschreibung und saubere Sprache' };
+
 function wissen() {
-  const groups = G.WORLDS.filter(w => TOPICS.some(t => t.world === w.id));
+  const groups = [...G.WORLDS, SPELLING].filter(w => TOPICS.some(t => t.world === w.id));
   return `
     <div class="bar"><button class="icon-btn" data-go="home">‹ Zurück</button><span></span></div>
     <h1>Erklärungen</h1>
     <p class="mute">Wie Deutsch funktioniert, einfach erklärt. Mit Eselsbrücken, die du dir merken kannst.</p>
+    <button class="btn lemon-btn" data-go="esel">Eselsbrücken üben</button>
     ${groups.map(w => `
       <h2 style="margin-top:22px">${w.name}</h2>
       ${TOPICS.filter(t => t.world === w.id).map(t => `
@@ -1395,11 +1463,12 @@ function thema() {
   const t = TOPICS.find(x => x.id === topicId);
   const backLabel = { ueben: '‹ Übung', wissen: '‹ Erklärungen' }[topicBack] || '‹ Zurück';
   return `
-    <div class="bar"><button class="icon-btn" data-action="topicBack">${backLabel}</button><span class="mute small">${G.WORLDS.find(w => w.id === t.world).name}</span></div>
+    <div class="bar"><button class="icon-btn" data-action="topicBack">${backLabel}</button><span class="mute small">${[...G.WORLDS, SPELLING].find(w => w.id === t.world).name}</span></div>
     <h1>${t.title}</h1>
     <div class="card explain">${t.what}</div>
     <div class="card tipcard"><b class="small">Eselsbrücken</b>
-      <ul class="bridges">${t.bridges.map(b => `<li>${b}</li>`).join('')}</ul></div>
+      <ul class="bridges">${t.bridges.map(b => `<li>${b}</li>`).join('')}</ul>
+      ${topicBack === 'ueben' ? '' : E.packsFor(t.id).map(p => `<button class="btn" data-esel="${p.id}">Üben: ${p.titel}</button>`).join('')}</div>
     <div class="card"><b class="small">Beispiele</b>
       <ul class="bridges">${t.examples.map(x => `<li>${x}</li>`).join('')}</ul></div>
     ${t.traps ? `<div class="card"><b class="small">Achtung, Falle</b><p>${t.traps}</p></div>` : ''}
@@ -1484,8 +1553,10 @@ const actions = {
   },
   flashKnow() { flash.queue.shift(); flash.known++; render(); },
   flashAgain() { flash.queue.push(flash.queue.shift()); render(); },
-  flashQuit() { const back = flash.fromRound && state.current ? 'runde' : 'synonyme'; flash = null; show(back); },
+  flashQuit() { const back = flash.fromRound && state.current ? 'runde' : flash.kind === 'esel' ? 'esel' : 'synonyme'; flash = null; show(back); },
   synTest() { const p = Q.nextPack(state.progress.syn); if (p) startDrill('syn', p.id, null, !!state.current); },
+  eselTest() { startDrill('esel', flash.pack, null, false); },
+  eselPractice() { startDrill('eselfrei', null, null, false); },
   synPractice() { startDrill('synfrei', null, null, !!state.current); },
   scrollStart() { startScroll(); },
   scrollPause() { scroller.paused = !scroller.paused; document.getElementById('promptPause').textContent = scroller.paused ? 'Weiter' : 'Pause'; },
@@ -1642,10 +1713,11 @@ const actions = {
 
 $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-len],[data-ans],[data-mode]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-len],[data-ans],[data-mode]');
   if (!el) return;
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
+  else if (el.dataset.esel) startEsel(el.dataset.esel);
   else if (el.dataset.topic) { if (screen !== 'thema') topicBack = screen; topicId = el.dataset.topic; show('thema'); }
   else if (el.dataset.pick) pickOption(+el.dataset.pick);
   else if (el.dataset.chip) { drill.prep.picked.push(+el.dataset.chip); render(); }
