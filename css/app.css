@@ -33,8 +33,13 @@
   --danger-line: #F1C4BF;
   --danger-deep: #7A1A12;
   --night: #12261F;      /* teleprompter, boss */
-  --glass: rgba(255,255,255,.72);
-  --glass-edge: rgba(255,255,255,.95);
+  --glass: rgba(255,255,255,.5);
+  --glass-thick: rgba(255,255,255,.62);
+  --glass-sheen: linear-gradient(160deg, rgba(255,255,255,.45), transparent 38%, transparent 72%, rgba(255,255,255,.22));
+  --glass-rim: linear-gradient(135deg, #fff, rgba(255,255,255,.25) 32%, rgba(12,59,46,.10) 62%, rgba(255,255,255,.95));
+  --glass-light: inset 0 1px 2px rgba(255,255,255,.9), inset 0 -6px 14px rgba(255,255,255,.35), inset 0 0 1px rgba(12,59,46,.25);
+  --glass-touch: rgba(255,255,255,.75);
+  --drop: rgba(109,151,115,.34);
   --glass-solid: #F9FAF7;
   --shadow: 0 8px 28px rgba(12,59,46,.14);
   /* soft color behind the glass. Measured: --mute keeps 4.5:1 on the strongest spot */
@@ -75,8 +80,13 @@
   --danger-line: #8A4238;
   --danger-deep: #FFD0C8;
   --night: #071C16;
-  --glass: rgba(16,53,42,.72);
-  --glass-edge: rgba(255,255,255,.16);
+  --glass: rgba(16,53,42,.5);
+  --glass-thick: rgba(16,53,42,.64);
+  --glass-sheen: linear-gradient(160deg, rgba(255,255,255,.10), transparent 38%, transparent 72%, rgba(255,255,255,.05));
+  --glass-rim: linear-gradient(135deg, rgba(255,255,255,.55), rgba(255,255,255,.08) 32%, rgba(255,255,255,.04) 62%, rgba(255,255,255,.38));
+  --glass-light: inset 0 1px 1px rgba(255,255,255,.12), inset 0 -6px 14px rgba(255,255,255,.04);
+  --glass-touch: rgba(255,255,255,.16);
+  --drop: rgba(165,203,171,.24);
   --glass-solid: #10352A;
   --shadow: 0 8px 28px rgba(0,0,0,.4);
   --blob1: rgba(109,151,115,.34); --blob2: rgba(255,186,0,.16); --blob3: rgba(187,138,82,.22);
@@ -96,13 +106,26 @@ body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-even
   radial-gradient(circle at 12% 14%, var(--blob1), transparent 46%), radial-gradient(circle at 96% 38%, var(--blob2), transparent 42%), radial-gradient(circle at 26% 92%, var(--blob3), transparent 46%); }
 body.ruhig::before { content: none; }
 
-/* Frosted glass, only for what floats. The solid color comes first as the fallback. */
-:is(.glas, .card.glas) { background: var(--glass-solid); border: 1px solid var(--glass-edge); box-shadow: var(--shadow); }
+/* Liquid glass, only for what floats. The solid color comes first as the fallback.
+   Real refraction (an SVG filter as backdrop-filter) works in Chrome only, so on the iPhone the look comes from
+   clear glass, a light edge and a reflection. The alpha values are measured: --ink keeps 4.5:1 even above the
+   darkest button that can scroll under the bar. In the dark the background is dimmed for the same reason.
+   The filter values are written out because older Safari ignores variables in -webkit-backdrop-filter. */
+:is(.glas, .card.glas) { background: var(--glass-solid); border: 0; box-shadow: var(--shadow), var(--glass-light); }
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  :is(.glas, .card.glas) { background: var(--glass); -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5); }
+  :is(.glas, .card.glas) { background: var(--glass-sheen), var(--glass); -webkit-backdrop-filter: blur(10px) saturate(1.9); backdrop-filter: blur(10px) saturate(1.9); }
+  [data-theme="dunkel"] :is(.glas, .card.glas) { -webkit-backdrop-filter: blur(10px) saturate(1.7) brightness(.55); backdrop-filter: blur(10px) saturate(1.7) brightness(.55); }
+  .dock.glas { --glass: var(--glass-thick); }
 }
+/* The edge catches light at two opposite corners, like a real pane */
+.glas::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none; background: var(--glass-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+/* Light under the finger, position set in app.js */
+.glas::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .5s ease;
+  background: radial-gradient(circle 110px at var(--x, 50%) var(--y, 50%), var(--glass-touch), transparent); }
+.glas.beruehrt::after { opacity: 1; transition-duration: .08s; }
 @media (prefers-reduced-transparency: reduce) {
-  :is(.glas, .card.glas) { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :is(.glas, .card.glas), [data-theme="dunkel"] :is(.glas, .card.glas) { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 body {
   font: 17px/1.5 'Archivo', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -401,7 +424,7 @@ p { margin: 6px 0; }
 /* Home: one thing to do, everything else small */
 .streakline { display: flex; align-items: center; gap: 6px; }
 .streakline .flame { width: 24px; height: 24px; }
-.hero { margin: 18px 0 14px; padding: 20px 20px 10px; border-radius: 24px; }
+.hero { position: relative; margin: 18px 0 14px; padding: 20px 20px 10px; border-radius: 28px; }
 .hero h2 { font-size: 26px; line-height: 1.15; font-weight: 800; margin: 6px 0; }
 .hero .btn { margin-top: 16px; }
 .sect { margin: 26px 0 10px; }
@@ -441,7 +464,7 @@ p, li { text-wrap: pretty; }
 /* Answer and "Weiter" always sit at the bottom edge, in reach of the thumb */
 .qpage { display: flex; flex-direction: column; min-height: calc(100dvh - 58px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 .qpage > :nth-last-child(2) { margin-bottom: 16px; }
-.dock { position: sticky; bottom: var(--unten); z-index: 2; margin: auto -8px calc(-40px + max(12px - env(safe-area-inset-bottom), 0px)); padding: 16px 16px 10px; border-radius: 26px; animation: rise var(--mittel) var(--raus); }
+.dock { position: sticky; bottom: var(--unten); z-index: 2; margin: auto -8px calc(-40px + max(12px - env(safe-area-inset-bottom), 0px)); padding: 16px 16px 10px; border-radius: 30px; animation: rise var(--mittel) var(--raus); }
 .dock .fb { margin: 0 0 6px; padding: 0; background: none; color: var(--ink); }
 .dock .fb > b { font-size: 19px; color: var(--good); } .dock .fb.bad > b { color: var(--danger); }
 @keyframes rise { from { opacity: 0; transform: translateY(60%); } }
@@ -478,12 +501,14 @@ h1 + .opts { margin-top: 16px; }
 #say { top: 0; }
 
 /* Bar at the bottom: four places, the marker glides to the new one */
-.nav { position: fixed; left: 12px; right: 12px; bottom: var(--unten); z-index: 4; max-width: 496px; margin: 0 auto; display: flex; padding: 6px; border-radius: 24px; }
-.nav button { position: relative; flex: 1; min-height: 52px; border: 0; padding: 5px 0; background: none; border-radius: 18px; font: inherit; font-size: 13px; font-weight: 650; color: var(--ink); cursor: pointer; transition: color var(--mittel) ease, transform var(--kurz) ease; }
+.nav { position: fixed; left: 12px; right: 12px; bottom: var(--unten); z-index: 4; max-width: 496px; margin: 0 auto; display: flex; padding: 6px; border-radius: 34px; }
+.nav button { position: relative; flex: 1; min-height: 52px; border: 0; padding: 5px 0; background: none; border-radius: 28px; font: inherit; font-size: 13px; font-weight: 650; color: var(--ink); cursor: pointer; transition: color var(--mittel) ease, transform var(--kurz) ease; }
 .nav button:active { transform: scale(.94); }
 .nav button .ic { display: block; width: 22px; height: 22px; margin: 0 auto 1px; }
-.nav [aria-current] { color: var(--on-action); }
-.navmark { position: absolute; top: 6px; bottom: 6px; left: 6px; width: calc((100% - 12px) / 4); border-radius: 18px; background: var(--action); transform: translateX(calc(100% * var(--tab, 0))); transition: transform var(--mittel) var(--raus); }
+.nav [aria-current] { font-weight: 800; }
+.nav [aria-current] .ic { stroke-width: 2.6; }
+/* A drop of tinted glass. It moves with "translate" and stretches with "scale" (app.js), so the two do not disturb each other. */
+.navmark { position: absolute; top: 6px; bottom: 6px; left: 6px; width: calc((100% - 12px) / 4); border-radius: 28px; background: var(--drop); box-shadow: var(--glass-light); translate: calc(100% * var(--tab, 0)) 0; transition: translate var(--lang) cubic-bezier(.3, 1.25, .5, 1); }
 
 /* A level that has just opened */
 .offen { display: flex; align-items: center; gap: 12px; margin: 14px 0 0; }

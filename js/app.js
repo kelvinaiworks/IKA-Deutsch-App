@@ -182,7 +182,10 @@ function renderNav() {
   document.body.classList.toggle('mitnav', on);
   if (!nav.firstChild) nav.innerHTML = `<i class="navmark" aria-hidden="true"></i>${TABS.map(([id, icon, name]) => `<button data-tab="${id}">${ic(icon)}${name}</button>`).join('')}`;
   const at = screen === 'sprechen' ? 'sprechen' : root;
-  nav.style.setProperty('--tab', TABS.findIndex(t => t[0] === at));
+  const to = String(TABS.findIndex(t => t[0] === at)), from = nav.style.getPropertyValue('--tab');
+  nav.style.setProperty('--tab', to);
+  // The drop stretches on the way and settles again.
+  if (from && from !== to && on) move(nav.querySelector('.navmark'), [{ scale: '1 1' }, { scale: '1.28 .86', offset: .35 }, { scale: '.95 1.05', offset: .75 }, { scale: '1 1' }], LANG_MS, { easing: 'ease-out' });
   for (const b of nav.querySelectorAll('button')) b.dataset.tab === at ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
 }
 
@@ -1959,6 +1962,15 @@ $app.addEventListener('click', e => {
 
 // iOS shows the pressed state (:active) only when the page listens for touches.
 document.addEventListener('touchstart', () => {}, { passive: true });
+
+// Glass lights up where the finger is.
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest?.('.glas'); if (!g) return;
+  const r = g.getBoundingClientRect();
+  g.style.setProperty('--x', `${e.clientX - r.left}px`); g.style.setProperty('--y', `${e.clientY - r.top}px`);
+  g.classList.add('beruehrt');
+}, { passive: true });
+for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => document.querySelectorAll('.beruehrt').forEach(g => g.classList.remove('beruehrt')), { passive: true });
 
 // 'play' does not bubble, so it is caught on the way down.
 $app.addEventListener('play', () => { if (talk && screen === 'sprechen') talk.heard = true; }, true);
