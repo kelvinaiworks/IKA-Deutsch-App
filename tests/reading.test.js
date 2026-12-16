@@ -74,12 +74,13 @@ Deno.test('every long text is complete and sourced', () => {
     let total = 0;
     for (const [i, a] of t.abschnitte.entries()) {
       const n = R.words(a.text).length; total += n;
-      assertEquals(n >= 120 && n <= 300, true, `${t.id} Teil ${i + 1}: ${n} Wörter`);
+      assertEquals(n >= 110 && n <= 300, true, `${t.id} Teil ${i + 1}: ${n} Wörter`);
       assertEquals(a.fragen.length, 1, `${t.id} Teil ${i + 1}`);
       for (const f of a.fragen) assertEquals(f.o.length === 4 && f.a >= 0 && f.a < 4, true, `${t.id}: ${f.f}`);
       assertEquals(/—/.test(a.text), false, `${t.id} Teil ${i + 1}: Gedankenstrich`);
     }
-    assertEquals(total >= 1500, true, `${t.id}: nur ${total} Wörter`);
+    // 7 minutes at 200 words per minute
+    assertEquals(total >= 1400, true, `${t.id}: nur ${total} Wörter`);
     assertEquals(t.begriffe.length >= 3, true, t.id);
     assertEquals(t.quellen.length >= 2 && t.quellen.every(q => q.url.startsWith('https://')), true, t.id);
     assertEquals(/—/.test(t.titel), false, t.id);

@@ -18,6 +18,8 @@ import * as Q from './syn.js';
 import { SYN } from './content/synonyme.js';
 import * as E from './esel.js';
 import { ESEL } from './content/esel.js';
+import * as K from './artikel.js';
+import { ARTIKEL } from './content/artikel.js';
 import { TEXTE, THEMEN, LANG } from './content/texte.js';
 
 const $app = document.getElementById('app');
@@ -45,16 +47,16 @@ const ROOT = { home: 1, alle: 1, fortschritt: 1 };
 // How the way back is called: on the button at the top, and on the button at the end of a screen.
 const NAMES = {
   home: ['Start', 'Zum Start'], alle: ['Üben', 'Zurück zu Üben'], fortschritt: ['Stand', 'Zurück zum Stand'], runde: ['Runde', 'Zurück zur Runde'],
-  schwach: ['Schwachstellen', 'Zu den Schwachstellen'], karte: ['Karte', 'Zur Karte'], synonyme: ['Synonyme', 'Zu den Synonymen'], esel: ['Eselsbrücken', 'Zu den Eselsbrücken'],
+  schwach: ['Schwachstellen', 'Zu den Schwachstellen'], karte: ['Karte', 'Zur Karte'], synonyme: ['Synonyme', 'Zu den Synonymen'], esel: ['Eselsbrücken', 'Zu den Eselsbrücken'], artikel: ['Artikel', 'Zu den Artikeln'],
   wissen: ['Erklärungen', 'Zu den Erklärungen'], thema: ['Erklärung', 'Zur Erklärung'], ueben: ['Übung', 'Zurück zur Übung'], skala: ['Lesetempo', 'Zum Lesetempo'],
   lesen: ['Lesen', 'Zurück zum Lesen'], karten: ['Lernkarten', 'Zu den Lernkarten'], sprechen: ['Sprechen', 'Zurück zum Sprechen'],
 };
 let trail = [];         // the screens you came through (trail.js)
-const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, schwach: 1, karte: 1, synonyme: 1, esel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
+const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, schwach: 1, karte: 1, synonyme: 1, esel: 1, artikel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
 const prev = () => previous(trail, alive, state.current ? 'runde' : root);
 const backBtn = (action = 'back') => `<button class="icon-btn" data-action="${action}">‹ ${NAMES[prev()][0]}</button>`;
 // Only where nothing is running: inside an exercise the bar would be a way to lose the place by accident.
-const NAV_SCREENS = ['home', 'alle', 'fortschritt', 'schwach', 'karte', 'synonyme', 'esel', 'wissen', 'skala'];
+const NAV_SCREENS = ['home', 'alle', 'fortschritt', 'schwach', 'karte', 'synonyme', 'esel', 'artikel', 'wissen', 'skala'];
 
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const today = () => localDate();
@@ -176,7 +178,7 @@ const say = text => { document.getElementById('say').textContent = text; };
 const scrollAt = {};      // list screens keep their place
 let goingBack = false;    // set while a "‹" button is handled
 
-const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, schwach, fortschritt };
+const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, artikel, schwach, fortschritt };
 function render() {
   // Only new content fades in. An answer or a selection changes in place, without the page flashing.
   const key = viewKey();
@@ -318,6 +320,7 @@ function alle() {
       ${tile('data-go="karte"', 'map', 'Level-Karte', `${m.levelsDone} von ${m.levelsTotal}`)}
       ${tile('data-action="freeGrammar"', 'pencil', 'Grammatik', 'Gemischt, endlos')}
       ${tile('data-action="readStart"', 'book', 'Lesen', nextRead() ? `${R.READ_MINUTES} Minuten` : 'Alles gelesen')}
+      ${tile('data-go="artikel"', 'flag', 'Der, die, das', `${K.learned(state.progress.artikel).length} von ${K.total()}`)}
       ${tile('data-go="synonyme"', 'swap', 'Synonyme', `${Q.learned(state.progress.syn).length} gelernt`)}
       ${tile('data-go="esel"', 'bulb', 'Eselsbrücken', `${E.doneCount(state.progress.esel)} von ${ESEL.length}`)}
       ${tile('data-go="wissen"', 'info', 'Erklärungen', 'Zum Nachlesen')}
@@ -597,6 +600,7 @@ function reviewCard() {
 
 // Drills that start from the home screen, not from the level map.
 const isSyn = kind => kind === 'syn' || kind === 'synfrei';
+const isArt = kind => kind === 'art' || kind === 'artfrei';
 const isEsel = kind => kind === 'esel' || kind === 'eselfrei';
 
 function startDrill(kind, wi, li, fromRound) {
@@ -607,6 +611,7 @@ function startDrill(kind, wi, li, fromRound) {
     : kind === 'schwach' ? D.weakItems(wi, state.progress.mistakes)
     : kind === 'syn' ? Q.testItems(Q.packById(wi)) : kind === 'synfrei' ? Q.practiceItems(state.progress.syn)
     : kind === 'esel' ? E.testItems(E.packById(wi)) : kind === 'eselfrei' ? E.practiceItems(state.progress.esel)
+    : kind === 'art' ? K.testItems(K.packById(wi)) : kind === 'artfrei' ? K.practiceItems(state.progress.artikel)
     : kind === 'boss' ? D.bossItems(wi) : D.levelItems(wi, li);
   if (!items.length) { toast('Gerade nichts zu üben.'); return; }
   const weakTitle = kind === 'schwach' && (() => { const [w, l] = wi.split('-'); return G.WORLDS.find(x => x.id === w).levels[l - 1]; })();
@@ -621,6 +626,13 @@ function startDrill(kind, wi, li, fromRound) {
     : kind === 'eselfrei'
     ? { title: 'Eselsbrücken gemischt', world: 'Eselsbrücken', rule: `${items.length} Aufgaben aus allen Paketen, die du schon geschafft hast.`,
         tip: 'Gemischt ist schwerer als ein Thema am Stück, und genau deshalb bleibt es besser.' }
+    : kind === 'art'
+    ? { title: K.packById(wi).titel, world: 'Der, die, das',
+        rule: `Erst ${K.packById(wi).worte.length} Wörter: der, die oder das? Dann ${K.SAETZE} Sätze, da muss der Artikel auch zum Fall passen (den, dem). Bestanden ab 80 %.`,
+        tip: 'Antworte aus dem Bauch heraus und zügig. Nur was du falsch hast, kommt in deine Wiederholung.' }
+    : kind === 'artfrei'
+    ? { title: 'Artikel gemischt', world: 'Der, die, das', rule: `${items.length} Sätze aus allen Paketen, die du schon geschafft hast.`,
+        tip: 'Frag dich zuerst: der, die oder das? Und dann: wer, wen oder wem?' }
     : kind === 'syn'
     ? { title: `Test: ${Q.packById(wi).titel}`, world: 'Synonyme',
         rule: 'Erst 10 Fragen: Welches Synonym passt? Dann 10 Sätze: Welches Wort gehört in die Lücke? Bestanden ab 80 %.',
@@ -713,7 +725,10 @@ function finishDrill() {
   } else if (drill.kind === 'esel') {
     const r = E.recordTest(progress.esel, cards, E.packById(drill.wi), drill.run, date);
     progress = { ...progress, esel: r.esel }; cards = r.cards; newlyPassed = r.newlyPassed;
-  } else if (drill.kind === 'synfrei' || drill.kind === 'eselfrei') {
+  } else if (drill.kind === 'art') {
+    const r = K.recordTest(progress.artikel, cards, K.packById(drill.wi), drill.run, date);
+    progress = { ...progress, artikel: r.artikel }; cards = r.cards; newlyPassed = r.newlyPassed;
+  } else if (['synfrei', 'eselfrei', 'artfrei'].includes(drill.kind)) {
     // Practice only: the review cards keep their own rhythm.
   } else if (drill.kind === 'frei' || drill.kind === 'schwach') {
     progress = D.recordMistakes(progress, drill.run);
@@ -808,7 +823,7 @@ function ueben() {
   const feedback = !a ? '' : `<div class="dock glas">
     <div class="fb ${a.correct ? 'ok' : 'bad'}">
       <b>${a.correct ? 'Richtig!' : 'Nicht ganz.'}</b>
-      ${!a.correct && (it.t === 'o' || !it.s.includes('___')) ? `<p>Richtig: ${solution(it)}</p>` : ''}
+      ${!a.correct && !it.id?.startsWith('art-') && (it.t === 'o' || !it.s.includes('___')) ? `<p>Richtig: ${solution(it)}</p>` : ''}
       <p class="small">${it.e}</p>
       ${!a.correct && itemTopic(it) ? `<button class="linkbtn" data-topic="${itemTopic(it)}">Erklärung ansehen ›</button>` : ''}
     </div>
@@ -852,6 +867,20 @@ function resultView() {
     ${wrong.length ? `<div class="card"><h2>Diese sitzen noch nicht</h2><ul class="fixlist">${wrong.map(x => `<li>${x.w}: <b>${x.s}</b><br><span class="small mute">${x.satz}</span></li>`).join('')}</ul>${d.kind === 'syn' && r.passed ? '<p class="small mute">Sie kommen morgen in deine Wiederholung.</p>' : ''}</div>` : ''}
     ${ok ? '' : '<button class="btn" data-action="flashStart">Karten nochmal ansehen</button>'}
     ${d.kind === 'syn' && r.passed ? '' : `<button class="btn ghost" data-action="drillAgain">${d.kind === 'syn' ? 'Test wiederholen' : 'Nochmal üben'}</button>`}
+    ${back}`;
+  }
+
+  if (isArt(d.kind)) {
+    const wrong = [...new Set(r.wrong.map(it => K.wordOf(it.id)))];
+    const test = d.kind === 'art', next = K.nextPack(state.progress.artikel);
+    return `
+    <div class="bar"><span></span></div>
+    <h1>${!test ? 'Gut geübt!' : r.passed ? 'Artikel sitzen!' : 'Noch nicht ganz.'}</h1>
+    <p class="mute">${r.right} von ${r.total} beim ersten Versuch richtig.${test && !r.passed ? ` Du brauchst ${need}.` : ''}</p>
+    ${r.xp ? `<div class="card deep"><b class="big lemon">+${r.xp} XP</b><p class="small">${K.packById(d.wi).titel} geschafft.</p></div>` : ''}
+    ${wrong.length ? `<div class="card"><h2>Diese nochmal merken</h2><ul class="fixlist">${wrong.map(x => `<li><b>${x.art} ${x.w}</b>${x.sinn ? ` (${x.sinn})` : ''}<br><span class="small mute">${x.satz}${x.merk ? ` ${x.merk}` : ''}</span></li>`).join('')}</ul>${test && r.passed ? '<p class="small mute">Sie kommen morgen in deine Wiederholung.</p>' : ''}</div>` : ''}
+    ${test && r.passed && next ? `<button class="btn" data-art="${next.id}">Nächstes Paket: ${next.titel}</button>` : ''}
+    ${test && r.passed ? '' : `<button class="btn ${test ? '' : 'ghost'}" data-action="drillAgain">${test ? 'Nochmal versuchen' : 'Nochmal üben'}</button>`}
     ${back}`;
   }
 
@@ -987,6 +1016,27 @@ function startEsel(id) {
     queue: pack.bruecken.map(b => ({ top: pack.titel, front: b.frage, label: b.klassiker ? 'Klassiker' : 'Eselsbrücke', back: md(b.merk), ex: '', info: '', long: true })) };
   drill = null;
   show('karten');
+}
+
+/* ---------- article trainer ---------- */
+
+function artikel() {
+  const st = state.progress.artikel, p = K.nextPack(st), known = K.learned(st).length;
+  return `
+    <div class="bar">${backBtn()}<span class="mute small">${known} von ${K.total()} geschafft</span></div>
+    <h1>Der, die oder das?</h1>
+    <p class="mute">${K.total()} Nomen, die man sicher können sollte. 20 pro Paket, etwa 4 Minuten.</p>
+    ${p ? `<div class="card"><span class="mute small">Paket ${ARTIKEL.indexOf(p) + 1} von ${ARTIKEL.length} · ${p.worte.length} Wörter</span><h2>${p.titel}</h2><button class="btn lemon-btn" data-art="${p.id}">Paket starten</button></div>`
+      : '<div class="card"><h2>Alle Pakete geschafft!</h2><p class="small mute">Sag Claude Bescheid, dann kommt die nächste Ladung.</p></div>'}
+    ${known ? '<button class="btn ghost" data-action="artPractice">Gemischt üben</button>' : ''}
+    <h2 style="margin-top:24px">Wörter nachschlagen</h2>
+    <input class="search" id="synSearch" type="search" placeholder="Wort suchen, z.B. Vertrag" autocomplete="off" aria-label="Wort suchen">
+    <div id="synList">${ARTIKEL.map(x => `
+      <details class="card syngroup"><summary class="ghead"><b>${x.titel}</b><span class="small mute" style="white-space:nowrap">${K.isDone(st, x.id) ? '<span class="ok">geschafft</span>' : `${x.worte.length} Wörter`}</span>${ic('right', 'chev')}</summary>
+        ${x.worte.map(w => `<details data-find="${`${w.art} ${w.w} ${w.sinn}`.toLowerCase()}"><summary>${w.art} <b>${w.w}</b>${w.sinn ? ` <span class="mute">(${w.sinn})</span>` : ''}</summary><p class="small">${w.satz}${w.merk ? `<br><span class="mute">${w.merk}</span>` : ''}</p></details>`).join('')}
+        <button class="linkbtn" data-art="${x.id}">Dieses Paket üben ›</button>
+      </details>`).join('')}</div>
+    <p class="small mute" id="synNone" hidden>Das Wort ist noch nicht dabei. Sag Claude Bescheid, dann kommt es dazu.</p>`;
 }
 
 /* ---------- Eselsbrücken trainer ---------- */
@@ -1684,6 +1734,7 @@ function sprechen() {
 function itemTopic(it) {
   if (!it.id) return null;
   if (it.id.startsWith('esel-')) return E.topicOf(it.id);
+  if (it.id.startsWith('art-')) return null;
   const key = D.levelOf(it.id);
   if (!key) return null;
   const [wid, lv] = key.split('-');
@@ -1815,6 +1866,7 @@ const actions = {
   synTest() { const p = Q.nextPack(state.progress.syn); if (p) startDrill('syn', p.id, null, !!state.current); },
   eselTest() { startDrill('esel', flash.pack, null, false); },
   eselPractice() { startDrill('eselfrei', null, null, false); },
+  artPractice() { startDrill('artfrei', null, null, false); },
   synPractice() { startDrill('synfrei', null, null, !!state.current); },
   scrollStart() { startScroll(); },
   scrollPause() { scroller.paused = !scroller.paused; document.getElementById('promptPause').textContent = scroller.paused ? 'Weiter' : 'Pause'; },
@@ -1952,13 +2004,14 @@ const actions = {
 
 $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-len],[data-ans],[data-mode],[data-weak],[data-theme-set]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-art],[data-len],[data-ans],[data-mode],[data-weak],[data-theme-set]');
   if (!el) return;
   goingBack = el.textContent.trim().startsWith('‹');
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
   else if (el.dataset.weak) startDrill('schwach', el.dataset.weak, null, false);
   else if (el.dataset.esel) startEsel(el.dataset.esel);
+  else if (el.dataset.art) startDrill('art', el.dataset.art, null, false);
   else if (el.dataset.topic) { topicId = el.dataset.topic; show('thema'); }
   else if (el.dataset.pick) pickOption(+el.dataset.pick);
   else if (el.dataset.chip) { drill.prep.picked.push(+el.dataset.chip); render(); }

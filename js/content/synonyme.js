@@ -146,6 +146,222 @@ aufhören mit | beenden | Damit beende ich meinen Vortrag. | Bewusst einen Schlu
 sich kümmern um | betreuen | Sie betreut unsere größten Kunden. | Dauerhaft für jemanden da sein. | Frau Kaya ___ unsere Kunden seit fünf Jahren. | betreut | betrügt, bereut, bestiehlt
 schaffen | bewältigen | Das haben wir gut bewältigt. | Etwas Schweres erfolgreich schaffen. | So viel Arbeit kann ein Einzelner nicht ___. | bewältigen | beruhigen, beleidigen, befreunden
 `],
+['s13', 'Alltag: Verben 2', 'Alltag', `
+merken | bemerken | Ich habe den Fehler sofort bemerkt. | Etwas fällt dir auf. | Erst zu Hause habe ich ___, dass mein Schlüssel fehlt. | bemerkt | vermisst, verziehen, verlangt
+suchen | nach etwas Ausschau halten | Wir halten nach einer Wohnung Ausschau. | Mit offenen Augen suchen, oft über längere Zeit. | Sie hält seit Wochen nach einer neuen Wohnung ___. | Ausschau | Vorschau, Abstand, Rücksicht
+bleiben | verweilen | Hier möchte man gerne verweilen. | Gehoben: eine Weile an einem Ort bleiben. | Der Garten lädt dazu ein, noch ein wenig zu ___. | verweilen | verteilen, verreisen, vereinen
+essen | speisen | Wir haben gestern hervorragend gespeist. | Sehr gehoben, für Restaurant und feine Anlässe. | Am Hochzeitstag haben sie in einem feinen Restaurant ___. | gespeist | gefastet, gespült, gespendet
+wohnen | leben | Sie lebt seit drei Jahren in Worms. | Geht auch für Länder und Lebensweisen. | Meine Cousine ___ seit 2019 in Ghana. | lebt | besucht, gehört, erreicht
+kaputt machen | beschädigen | Der Sturm hat das Dach beschädigt. | Nicht ganz zerstört, aber es hat einen Schaden. | Beim Einparken hat er das andere Auto ___. | beschädigt | beschäftigt, beschönigt, bestätigt
+wegwerfen | entsorgen | Bitte entsorgen Sie die Batterien richtig. | Sachlich und ordentlich, gut für Müll und Geräte. | Alte Batterien muss man im Fachhandel ___. | entsorgen | versorgen, besorgen, vorsorgen
+passieren | sich ereignen | Der Unfall ereignete sich am Morgen. | Formell, oft in Nachrichten. | Der Unfall hat sich gegen acht Uhr ___. | ereignet | geeignet, verspätet, geeinigt
+rufen | herbeirufen | Sie hat schnell einen Arzt herbeigerufen. | Jemanden rufen, damit er kommt und hilft. | Als er stürzte, hat sie sofort einen Arzt ___. | herbeigerufen | widerrufen, ausgelacht, weggeschickt
+sich treffen | zusammenkommen | Einmal im Jahr kommt die ganze Familie zusammen. | Wenn mehrere Menschen sich an einem Ort treffen. | An Weihnachten will die ganze Familie ___. | zusammenkommen | zusammenbrechen, zusammenfassen, auseinandergehen
+`],
+['s14', 'Business: Verben 2', 'Business', `
+leiten | führen | Sie führt ein Team von zwölf Leuten. | Betont die Menschen, nicht nur die Aufgabe. | Wer ein Team ___ will, muss zuhören können. | führen | begleichen, beziffern, vertagen
+einstellen | engagieren | Wir haben eine Fotografin engagiert. | Jemanden für eine bestimmte Aufgabe holen. | Für die Hochzeit haben sie einen Fotografen ___. | engagiert | entlassen, ignoriert, enttäuscht
+sparen | einsparen | Damit sparen wir 2000 Euro im Monat ein. | Kosten gezielt kleiner machen. | Mit dem neuen System können wir viel Papier ___. | einsparen | einsperren, vergeuden, einspringen
+wachsen | expandieren | Die Firma expandiert nach Österreich. | Nur für Firmen und Märkte: größer werden. | Die Bäckerei läuft gut und will nächstes Jahr nach Mannheim ___. | expandieren | kapitulieren, explodieren, experimentieren
+festlegen | vereinbaren | Wir haben den Preis schriftlich vereinbart. | Beide Seiten sind sich einig. | Wir haben für Montag einen Termin ___. | vereinbart | verweigert, vereinzelt, verärgert
+kündigen | auflösen | Wir lösen den Vertrag zum Jahresende auf. | Einen Vertrag beenden, oft gemeinsam. | Beide Seiten wollen nicht weitermachen und den Vertrag ___. | auflösen | auffressen, aufheitern, verlängern
+informieren | in Kenntnis setzen | Bitte setzen Sie uns rechtzeitig in Kenntnis. | Sehr formell, für Briefe und Behörden. | Wir möchten Sie über die Änderung in ___ setzen. | Kenntnis | Erkenntnis, Bekanntschaft, Wissen
+liefern | zustellen | Das Paket wird morgen zugestellt. | Für Post, Pakete und amtliche Briefe. | Der Bote konnte das Paket nicht ___, weil niemand da war. | zustellen | abbestellen, vorstellen, ausstellen
+anbieten | bereitstellen | Wir stellen Ihnen einen Laptop bereit. | Etwas ist fertig da und kann benutzt werden. | Für den Workshop werden wir Getränke und Papier ___. | bereitstellen | bereuen, klarstellen, bloßstellen
+überzeugen | für sich gewinnen | Mit dem Entwurf haben wir den Kunden für uns gewonnen. | Jemand ist danach wirklich auf deiner Seite. | Mit seiner ehrlichen Art hat er den Kunden für sich ___. | gewonnen | begonnen, verloren, geronnen
+`],
+['s15', 'Alltag: Eigenschaften 2', 'Alltag', `
+klein | winzig | Die Schrift ist winzig. | Sehr, sehr klein. | Die Schrift war so ___, dass ich eine Lupe brauchte. | winzig | riesengroß, würzig, witzig | unscheinbar
+kalt | eisig | Draußen weht ein eisiger Wind. | Sehr kalt. Geht auch für Stimmung. | Bei minus zehn Grad wehte ein ___ Wind. | eisiger | eifriger, lauwarmer, einziger
+dumm | unüberlegt | Das war eine unüberlegte Entscheidung. | Höflicher: Man hat vorher nicht nachgedacht. | Er hat ohne nachzudenken gekündigt, das war ___. | unüberlegt | umsichtig, wohlüberlegt, überlegen
+langweilig | eintönig | Die Arbeit am Band ist eintönig. | Immer das Gleiche, ohne Abwechslung. | Jeden Tag dieselben Handgriffe, die Arbeit ist ziemlich ___. | eintönig | abwechslungsreich, einzigartig, eindrucksvoll
+alt | betagt | Unsere betagte Nachbarin geht jeden Tag spazieren. | Höflich für alte Menschen. | Mit 92 Jahren ist der Herr schon recht ___, aber topfit. | betagt | begabt, befugt, beliebt
+laut | lautstark | Die Fans feierten lautstark. | Mit viel Lärm, oft mit Absicht. | Nach dem Tor haben die Fans ___ gejubelt. | lautstark | lautlos, kleinlaut, stillschweigend
+dunkel | finster | Im Wald war es finster. | Ganz ohne Licht, oft etwas unheimlich. | Ohne Lampe war es im Keller so ___, dass ich nichts sah. | finster | hell, munter, heiter
+leer | verlassen | Nachts ist der Bahnhof verlassen. | Kein Mensch ist da. | Um drei Uhr nachts war der Platz ___, kein Mensch war da. | verlassen | überlaufen, belebt, bevölkert
+normal | gewöhnlich | Es war ein ganz gewöhnlicher Montag. | Nichts Besonderes. | Es begann wie ein ganz ___ Montag, doch dann klingelte das Telefon. | gewöhnlicher | feierlicher, einmaliger, festlicher | unscheinbar
+unauffällig | unscheinbar | Das Lokal wirkt von außen unscheinbar. | Man sieht ihm nicht an, wie gut es ist. | Von außen wirkt das Lokal ___, aber das Essen ist großartig. | unscheinbar | prächtig, auffällig, protzig | gewöhnlich
+`],
+['s16', 'Uni: Verben 2', 'Uni', `
+zusammenfassen | resümieren | Am Ende resümiert die Autorin ihre Ergebnisse. | Für Texte und Vorträge: am Schluss kurz Bilanz ziehen. | Am Ende der Arbeit ___ die Autorin ihre wichtigsten Punkte. | resümiert | reserviert, resigniert, reklamiert
+einteilen | gliedern | Ich gliedere den Text in drei Teile. | Einen Text oder Vortrag sinnvoll ordnen. | Die Hausarbeit ist in vier Kapitel ___. | gegliedert | geglättet, gegründet, gegossen
+betonen | hervorheben | Besonders hervorheben möchte ich die Methode. | Zeigen, dass ein Punkt wichtiger ist als andere. | Diesen Punkt möchte ich ___, weil er für alles Weitere wichtig ist. | hervorheben | herunterspielen, hervorrufen, aufheben
+kritisieren | bemängeln | Die Forscher bemängeln die kleine Stichprobe. | Sachlich sagen, was fehlt oder schlecht ist. | Viele Studierende haben die kurzen Öffnungszeiten ___. | bemängelt | bemalt, bejubelt, bemüht
+festlegen, was ein Wort heißt | definieren | Zuerst definiere ich den Begriff. | Die Bedeutung genau bestimmen. | Bevor wir diskutieren, sollten wir den Begriff ___. | definieren | dekorieren, delegieren, dezimieren
+herausfinden | ermitteln | Die Studie ermittelt den Durchschnitt. | Durch Messen, Rechnen oder Fragen herausfinden. | Mit einer Umfrage haben wir das Durchschnittsalter ___. | ermittelt | vermittelt, ermüdet, ermahnt
+widersprechen | widerlegen | Neue Daten widerlegen die These. | Stärker: beweisen, dass etwas falsch ist. | Mit neuen Daten konnte sie die alte These eindeutig ___. | widerlegen | hinterlegen, widerrufen, überlegen
+sich beziehen auf | verweisen auf | Der Autor verweist auf eine Studie von 2019. | Dem Leser sagen, wo mehr dazu steht. | An dieser Stelle ___ der Autor auf eine ältere Studie. | verweist | verreist, verwaist, beweist
+beeinflussen | prägen | Seine Kindheit hat ihn stark geprägt. | Ein Einfluss, der tief geht und lange bleibt. | Die Jahre im Ausland haben sie für immer ___. | geprägt | geprüft, gepredigt, gepachtet
+einschätzen | beurteilen | Das kann ich noch nicht beurteilen. | Sich mit guten Gründen eine Meinung bilden. | Ohne die Zahlen kann ich die Lage nicht ___. | beurteilen | verurteilen, beunruhigen, beurlauben
+`],
+['s17', 'Uni: Verbindungswörter 2', 'Uni', `
+weil (es so ist) | aufgrund | Aufgrund des Wetters fällt der Kurs aus. | Mit Genitiv, ersetzt einen ganzen weil-Satz. | ___ des Schnees fiel der Unterricht aus. | Aufgrund | Anstelle, Ungeachtet, Innerhalb
+obwohl es das gibt | ungeachtet | Ungeachtet der Kritik machte er weiter. | Mit Genitiv. Formell für trotz. | ___ aller Warnungen ging er allein in den Wald. | Ungeachtet | Aufgrund, Mithilfe, Anlässlich
+mit (einem Werkzeug) | mithilfe | Mithilfe einer Umfrage haben wir Daten gesammelt. | Mit Genitiv oder mit von. | ___ einer Leiter kam sie auf das Dach. | Mithilfe | Ungeachtet, Anlässlich, Während
+und (beides) | sowohl ... als auch | Sie spricht sowohl Englisch als auch Twi. | Betont, dass beides stimmt. | Er spielt ___ Klavier als auch Gitarre. | sowohl | weder, entweder, zwar
+aber auf der anderen Seite | hingegen | Er ist laut, sie hingegen ist ruhig. | Stellt zwei Dinge gegenüber. | Im Norden regnet es, im Süden ___ scheint die Sonne. | hingegen | folglich, demnach, deswegen
+also (Ergebnis) | folglich | Der Zug fiel aus, folglich kam ich zu spät. | Zeigt eine logische Folge. | Alle Tests waren positiv, ___ funktioniert die Methode. | folglich | hingegen, dennoch, allerdings | demnach
+so gesehen, nach dieser Quelle | demnach | Die Zahlen sinken, demnach war der Plan falsch. | Aus dem Gesagten kann man das schließen. | Laut Bericht ist die Kasse leer, ___ gibt es dieses Jahr keine Feier. | demnach | trotzdem, hingegen, jedoch | folglich
+zuerst | zunächst | Zunächst stelle ich das Thema vor. | Der erste Schritt, danach kommt noch etwas. | ___ klären wir den Begriff, danach sehen wir uns Beispiele an. | Zunächst | Zuletzt, Schließlich, Danach
+wenn nicht | andernfalls | Bitte zahlen Sie bis Montag, andernfalls sperren wir das Konto. | Sagt, was sonst passiert. | Melden Sie sich bis Freitag, ___ verfällt Ihr Platz. | andernfalls | ebenfalls, allenfalls, jedenfalls
+was ... angeht | hinsichtlich | Hinsichtlich der Kosten sind wir uns einig. | Mit Genitiv. Gut in Mails und Arbeiten. | ___ des Preises gibt es noch Fragen, sonst passt alles. | Hinsichtlich | Anstelle, Innerhalb, Mithilfe
+`],
+['s18', 'Bühne: Reden und wirken', 'Bühne', `
+anfangen (Rede) | einleiten | Sie leitete den Abend mit einer Frage ein. | Den Einstieg gestalten. | Mit einer kurzen Geschichte möchte ich meinen Vortrag ___. | einleiten | einstellen, einreichen, einladen
+überraschen | verblüffen | Seine Antwort hat alle verblüfft. | So überraschen, dass man sprachlos ist. | Mit diesem Trick konnte der Zauberer sogar Profis ___. | verblüffen | verpassen, verbünden, langweilen
+klarmachen | veranschaulichen | Ein Beispiel veranschaulicht die Idee. | Mit einem Bild oder Beispiel zeigen. | Mit einer Zeichnung konnte sie das Prinzip gut ___. | veranschaulichen | verschleiern, verkomplizieren, vernachlässigen
+antworten | erwidern | Darauf erwiderte sie: Genau deshalb. | Direkt auf etwas reagieren, das gesagt wurde. | Auf die Kritik hat er ruhig ___, dass er den Fehler schon kennt. | erwidert | erweitert, erwartet, erwischt
+bitten | appellieren | Ich appelliere an Ihre Geduld. | Öffentlich und eindringlich bitten. Immer mit an. | Der Redner ___ an alle, mehr aufeinander zu achten. | appellierte | applaudierte, kapitulierte, kopierte
+erinnern | ins Gedächtnis rufen | Rufen wir uns den ersten Tag ins Gedächtnis. | Etwas Vergangenes bewusst wieder wachmachen. | Ich möchte uns allen den Anfang dieser Reise ins ___ rufen. | Gedächtnis | Gewissen, Geheimnis, Gedränge
+träumen | sich ausmalen | Malen Sie sich aus, wie das wäre. | Sich etwas in Bildern vorstellen. | Als Kind habe ich mir ___, wie es auf dem Mond ist. | ausgemalt | ausgelacht, ausgeredet, ausgeliehen
+aufhören zu reden | verstummen | Plötzlich verstummte der ganze Saal. | Auf einmal still werden. | Als das Licht ausging, ___ alle Gespräche. | verstummten | verstaubten, begannen, verstärkten
+feiern (jemanden) | ehren | Heute ehren wir unsere Helfer. | Öffentlich zeigen, dass jemand etwas geleistet hat. | Mit diesem Preis wollen wir die vielen Helfer ___. | ehren | leeren, belehren, abwehren
+sich bedanken | Dank aussprechen | Ich möchte Ihnen meinen Dank aussprechen. | Sehr feierlich, für Reden. | Zum Schluss möchte ich allen Helfern meinen Dank ___. | aussprechen | absprechen, versprechen, ansprechen
+`],
+['s19', 'Business: Nomen 2', 'Business', `
+Kunde | Auftraggeber | Der Auftraggeber hat den Entwurf freigegeben. | Wer dir einen Auftrag gibt und bezahlt. | Bevor wir drehen, muss der ___ das Konzept freigeben. | Auftraggeber | Praktikant, Konkurrent, Zuschauer
+Hilfe | Unterstützung | Vielen Dank für Ihre Unterstützung. | Klingt auf Augenhöhe, nicht nach Not. | Ohne die finanzielle ___ der Stadt gäbe es das Fest nicht. | Unterstützung | Überschätzung, Unterbrechung, Unterstellung
+Arbeit | Tätigkeit | Beschreiben Sie Ihre bisherige Tätigkeit. | Formell, vor allem in Bewerbungen. | Im Lebenslauf steht meine ___ als Werkstudent ganz oben. | Tätigkeit | Untätigkeit, Trägheit, Tagung
+Ziel | Zielsetzung | Unsere Zielsetzung für 2027 ist klar. | Ein bewusst festgelegtes Ziel. | Für das neue Jahr haben wir eine klare ___ formuliert. | Zielsetzung | Übersetzung, Zusammensetzung, Auseinandersetzung
+Regel | Vorgabe | Wir halten uns an die Vorgaben des Kunden. | Jemand anderes hat es so bestimmt. | Laut ___ des Kunden darf das Video höchstens 60 Sekunden lang sein. | Vorgabe | Aufgabe, Rückgabe, Zugabe
+Änderung | Anpassung | Nach zwei Anpassungen war der Entwurf fertig. | Eine kleine Änderung, damit es besser passt. | Es fehlt nur noch eine kleine ___ an der Farbe, dann ist das Logo fertig. | Anpassung | Verpackung, Anfechtung, Anmeldung
+Lösung | Ausweg | Wir haben einen Ausweg gefunden. | Wenn man in einer schwierigen Lage steckt. | Die Lage schien hoffnungslos, doch dann fanden sie einen ___. | Ausweg | Ausflug, Ausweis, Ausrutscher
+Streit | Auseinandersetzung | Nach der Auseinandersetzung haben sie sich versöhnt. | Sachlicher als Streit. | Nach einer lauten ___ reden die beiden nicht mehr miteinander. | Auseinandersetzung | Zusammenarbeit, Versöhnung, Zusammensetzung
+Anfang | Auftakt | Das Konzert war der Auftakt der Tour. | Der erste Teil einer Reihe. | Das Konzert in Köln war der ___ einer langen Tour. | Auftakt | Abschluss, Auftrag, Aufwand
+Ruf | Ansehen | Die Firma genießt hohes Ansehen. | Positiv: Andere halten viel von dir. | Die Ärztin genießt in der ganzen Stadt hohes ___. | Ansehen | Misstrauen, Aussehen, Absehen
+`],
+['s20', 'Alltag: Gefühle 2', 'Alltag', `
+glücklich | überglücklich | Wir sind überglücklich über die Zusage. | Noch mehr als glücklich. | Nach der Geburt ihres Kindes waren die beiden ___. | überglücklich | untröstlich, übermüdet, überfordert
+gestresst | überlastet | Das Team ist völlig überlastet. | Es ist zu viel auf einmal. | Drei Leute sind krank, der Rest des Teams ist ___. | überlastet | überflüssig, unterfordert, ausgeruht
+einsam | allein gelassen | Sie fühlte sich mit den Problemen allein gelassen. | Andere hätten helfen sollen, aber niemand kam. | Niemand half ihr, sie fühlte sich allein ___. | gelassen | gesprochen, gefahren, gegessen
+eifersüchtig | neidisch | Er ist neidisch auf ihren Erfolg. | Man will haben, was der andere hat. | Er gönnt ihr den Erfolg nicht, er ist einfach ___. | neidisch | friedlich, großzügig, dankbar
+beleidigt | gekränkt | Er war tief gekränkt. | Die Worte haben das Gefühl oder den Stolz verletzt. | Ihr Kommentar hat ihn tief ___, er sprach tagelang nicht mit ihr. | gekränkt | gekrönt, erheitert, geschmeichelt
+zufrieden | erfüllt | Sie ist von ihrer Arbeit erfüllt. | Tiefe Zufriedenheit, das Leben hat Sinn. | Sie hilft gern anderen und führt ein ___ Leben. | erfülltes | erfrorenes, sinnloses, erfundenes
+verliebt sein in | schwärmen für | Er schwärmt für seine Kollegin. | Leichter als Liebe, oft aus der Ferne. | Als Teenager ___ sie für einen Sänger. | schwärmte | schwänzte, schwankte, schwitzte
+sich freuen auf | entgegenfiebern | Wir fiebern dem Finale entgegen. | Mit großer Spannung warten. Mit Dativ. | Die Fans fiebern dem Finale schon seit Wochen ___. | entgegen | entlang, hinterher, gegenüber
+Mitgefühl haben | mitfühlen | Ich kann gut mitfühlen. | Spüren, was der andere spürt. | Wer das selbst erlebt hat, kann mit anderen besser ___. | mitfühlen | mitnehmen, mitschreiben, mithalten
+sich schämen | verlegen sein | Beim Lob wurde er ganz verlegen. | Leichter als schämen, etwas unsicher und rot im Gesicht. | Als alle klatschten, wurde er rot und ganz ___. | verlegen | überlegen, verwegen, gelegen
+`],
+['s21', 'Business: Eigenschaften 2', 'Business', `
+fleißig | engagiert | Sie ist eine engagierte Mitarbeiterin. | Mit Herz und Einsatz dabei. | Unsere Praktikantin war sehr ___ und brachte viele Ideen ein. | engagiert | gleichgültig, lustlos, nachlässig | zielstrebig
+pünktlich | fristgerecht | Wir haben fristgerecht geliefert. | Vor dem Ende der Frist. | Der Antrag kam zwei Tage vor Ablauf an, also ___. | fristgerecht | verspätet, fristlos, befristet
+erfahren | versiert | Er ist ein versierter Programmierer. | Kennt sich durch viel Übung sehr gut aus. | Nach zwanzig Jahren im Beruf ist sie eine ___ Anwältin. | versierte | unerfahrene, verirrte, verwirrte
+flexibel | anpassungsfähig | Kleine Firmen sind oft anpassungsfähig. | Kommt gut mit neuen Lagen klar. | Wer oft umzieht, muss ___ sein. | anpassungsfähig | stur, festgefahren, unbeweglich
+ehrlich (bei Zahlen) | transparent | Wir rechnen transparent ab. | Jeder kann sehen, wie es zustande kommt. | Wir zeigen alle Kosten offen, unsere Preise sind ___. | transparent | undurchsichtig, versteckt, verwirrend
+günstig für beide | vorteilhaft | Der Vertrag ist für beide Seiten vorteilhaft. | Bringt einen Nutzen. | Beide verdienen daran, der Deal ist für alle ___. | vorteilhaft | nachteilig, schädlich, vorläufig
+streng | konsequent | Sie achtet konsequent auf Qualität. | Bleibt bei dem, was gesagt wurde. | Er sagt, was er tut, und zieht es ___ durch. | konsequent | halbherzig, sprunghaft, zögerlich
+ehrgeizig | zielstrebig | Zielstrebig arbeitet er auf den Abschluss hin. | Hat ein Ziel und geht gerade darauf zu. | Schon mit 16 wusste sie, was sie wollte, und ging ___ ihren Weg. | zielstrebig | ziellos, planlos, unentschlossen | engagiert, konsequent
+dringend | unverzüglich | Melden Sie Schäden bitte unverzüglich. | Sofort, ohne zu warten. Oft in Verträgen. | Einen Unfall müssen Sie der Versicherung ___ melden. | unverzüglich | irgendwann, gelegentlich, beiläufig
+wirksam | effektiv | Kurze Meetings sind oft effektiver. | Erreicht das Ziel wirklich. | Zehn Minuten Üben am Tag sind sehr ___, der Fortschritt kommt schnell. | effektiv | wirkungslos, vergeblich, nutzlos
+`],
+['s22', 'Uni: Eigenschaften', 'Uni', `
+ausreichend | hinreichend | Das ist hinreichend belegt. | Genug, um etwas zu beweisen. | Nach fünf großen Studien gilt die Wirkung als ___ belegt. | hinreichend | unzureichend, mangelhaft, keinesfalls
+richtig | zutreffend | Diese Aussage ist zutreffend. | Stimmt mit den Tatsachen überein. | Bitte kreuzen Sie alle ___ Antworten an. | zutreffenden | erfundenen, irreführenden, unpassenden | plausibel
+logisch | schlüssig | Ihre Argumentation ist schlüssig. | Ein Gedanke passt sauber zum nächsten. | Ein Punkt folgt sauber aus dem anderen, die Argumentation ist ___. | schlüssig | widersprüchlich, löchrig, sprunghaft | plausibel
+glaubhaft | plausibel | Das klingt plausibel. | Klingt vernünftig, ist aber noch nicht bewiesen. | Seine Erklärung klingt ___, aber wir prüfen sie trotzdem. | plausibel | unsinnig, abwegig, widersinnig | schlüssig, zutreffend
+wichtig für das Thema | relevant | Nur relevante Quellen kommen in die Arbeit. | Hat wirklich mit der Frage zu tun. | Lass alles weg, was für die Frage nicht ___ ist. | relevant | reizend, riskant, rentabel | wesentlich
+hauptsächlich wichtig | wesentlich | Der wesentliche Unterschied ist der Preis. | Gehört zum Kern der Sache. | Ich fasse mich kurz und nenne nur die ___ Punkte. | wesentlichen | nebensächlichen, überflüssigen, beliebigen | relevant
+ausführlich | umfassend | Das Buch gibt einen umfassenden Überblick. | Deckt das ganze Thema ab. | Auf 900 Seiten gibt das Buch einen ___ Überblick. | umfassenden | lückenhaften, flüchtigen, knappen
+umstritten | strittig | Dieser Punkt ist bis heute strittig. | Die Fachleute sind sich nicht einig. | Forscher streiten seit Jahren darüber, die Frage ist also ___. | strittig | unbestritten, geklärt, eindeutig
+neutral | sachlich | Bleiben Sie in der Diskussion sachlich. | Ohne Gefühle, nur Fakten. | Auch als es laut wurde, blieb sie ruhig und ___. | sachlich | gereizt, beleidigend, hitzig
+genau beschrieben | detailliert | Sie gab eine detaillierte Beschreibung. | Mit vielen Einzelheiten. | Er beschrieb jeden Schritt sehr ___, man konnte alles nachbauen. | detailliert | oberflächlich, vage, ungenau | umfassend
+`],
+['s23', 'Alltag: Kleine Wörter', 'Alltag', `
+sehr | äußerst | Das war äußerst hilfreich. | Stärker und gehobener als sehr. | Sie ist immer freundlich und ___ hilfsbereit, alle schätzen sie. | äußerst | kaum, keineswegs, halbwegs
+immer | stets | Er ist stets pünktlich. | Kurz und gehoben, gut in Mails und Zeugnissen. | Sie kam nie zu spät und war ___ gut vorbereitet. | stets | selten, niemals, zuweilen
+manchmal | gelegentlich | Wir treffen uns gelegentlich. | Ab und zu, ohne festen Plan. | Wir sehen uns nicht oft, aber ___ trinken wir einen Kaffee. | gelegentlich | ununterbrochen, niemals, pausenlos
+fast | nahezu | Das Glas ist nahezu leer. | Es fehlt nur ganz wenig. | 98 von 100 Plätzen sind weg, der Saal ist ___ voll. | nahezu | keineswegs, überhaupt, längst
+nur | lediglich | Es fehlt lediglich eine Unterschrift. | Formeller als nur. | Alles andere ist fertig, es fehlt ___ noch eine Unterschrift. | lediglich | keinesfalls, übermäßig, reichlich
+vielleicht | möglicherweise | Möglicherweise kommt er später. | Es kann sein, klingt sachlich. | Ich bin nicht sicher, ___ hat er den Zug verpasst. | möglicherweise | zweifellos, garantiert, natürlich
+sofort | umgehend | Ich antworte Ihnen umgehend. | Höflich und schnell, gut in Mails. | Vielen Dank für Ihre Nachricht, wir kümmern uns ___ darum. | umgehend | irgendwann, widerwillig, notfalls
+jetzt gerade | derzeit | Derzeit sind alle Plätze belegt. | Im Moment, das kann sich ändern. | ___ sind alle Plätze belegt, aber ab März wird wieder etwas frei. | Derzeit | Damals, Einst, Neulich
+früher | einst | Hier stand einst eine Kirche. | Erzählend und feierlich. | Wo heute ein Parkplatz ist, stand ___ eine Kirche. | einst | demnächst, künftig, bald
+bald | demnächst | Demnächst eröffnet hier ein Café. | In kurzer Zeit, ohne genaues Datum. | Das Schild sagt es schon: ___ eröffnet hier ein neues Café. | Demnächst | Damals, Neulich, Gestern
+`],
+['s24', 'Business: In der Besprechung', 'Business', `
+etwas sagen wollen | anmerken | Dazu möchte ich kurz etwas anmerken. | Ein kurzer Beitrag, höflich eingeleitet. | Darf ich dazu kurz etwas ___? | anmerken | anbrennen, anlehnen, anprobieren
+noch dazu sagen | ergänzen | Das möchte ich gerne ergänzen. | Etwas fügt sich zum Gesagten dazu. | Meine Kollegin hat fast alles gesagt, ich möchte nur einen Punkt ___. | ergänzen | erledigen, ersetzen, entfernen
+ansprechen | thematisieren | Wir sollten das offen thematisieren. | Etwas zum Thema im Gespräch machen. | Niemand redet gern darüber, aber wir müssen die Überstunden ___. | thematisieren | verschweigen, verheimlichen, ignorieren
+auf später legen | zurückstellen | Diesen Punkt stellen wir zurück. | Nicht vergessen, nur gerade nicht dran. | Wir haben heute wenig Zeit, den letzten Punkt müssen wir ___. | zurückstellen | zurückzahlen, zurückweichen, zurückblicken
+nachfragen | nachhaken | Ich hake beim Kunden noch einmal nach. | Noch einmal fragen, weil die Antwort fehlt. | Er hat nicht geantwortet, ich muss nächste Woche noch einmal ___. | nachhaken | nachgeben, nachahmen, nachholen
+sich einigen | einen Konsens finden | Wir haben einen Konsens gefunden. | Alle können mit dem Ergebnis leben. | Nach zwei Stunden haben alle zugestimmt, wir haben einen ___ gefunden. | Konsens | Konkurs, Kontrast, Konflikt
+aufteilen | verteilen | Wir verteilen die Aufgaben neu. | Jeder bekommt einen Teil. | Damit nicht einer alles macht, sollten wir die Aufgaben ___. | verteilen | verurteilen, verweilen, vereiteln
+abgeben (Aufgabe) | delegieren | Gute Chefs können delegieren. | Eine Aufgabe an jemanden im Team geben. | Sie macht nicht alles selbst, sondern kann Aufgaben ___. | delegieren | demolieren, dekorieren, deklarieren
+durchlesen | sichten | Ich sichte heute die Bewerbungen. | Viel Material schnell prüfen und ordnen. | Bis morgen muss ich 200 Fotos ___ und die besten auswählen. | sichten | dichten, richten, schlichten
+okay geben | freigeben | Der Kunde hat das Video freigegeben. | Offiziell erlauben, dass es weitergeht. | Erst wenn der Kunde das Video ___ hat, posten wir es. | freigegeben | preisgegeben, aufgegeben, vorgegeben
+`],
+['s25', 'Uni: Nomen 2', 'Uni', `
+Thema | Gegenstand | Gegenstand der Arbeit ist die Werbung. | Worum es in einer Arbeit genau geht. | ___ dieser Arbeit ist die Wirkung von Musik in der Werbung. | Gegenstand | Widerstand, Abstand, Aufstand
+Buch oder Text | Werk | Das Werk erschien 1949. | Für Bücher, Musik und Kunst. | Das bekannteste ___ der Autorin erschien 1949. | Werk | Handwerk, Stockwerk, Netzwerk
+Aufbau | Struktur | Die Struktur der Arbeit ist klar. | Wie die Teile zusammenhängen. | Dem Text fehlt eine klare ___, die Absätze springen hin und her. | Struktur | Statur, Strophe, Strecke
+Beziehung | Verhältnis | Das Verhältnis von Preis und Leistung stimmt. | Wie zwei Dinge zueinander stehen. | Das ___ zwischen Preis und Leistung ist hier sehr gut. | Verhältnis | Verständnis, Verhängnis, Versäumnis
+Ansicht (Blickwinkel) | Sichtweise | Das ist eine interessante Sichtweise. | Wie jemand eine Sache betrachtet. | Durch das Gespräch verstehe ich jetzt auch deine ___. | Sichtweise | Sehstärke, Sichtbarkeit, Aussichtsplattform
+Entwicklung | Verlauf | Im Verlauf der Studie änderte sich das Bild. | Wie etwas von Anfang bis Ende geht. | Im ___ des Abends wurde die Stimmung immer besser. | Verlauf | Verkauf, Verlust, Verleih
+Ziel der Arbeit | Absicht | Die Absicht der Autorin ist deutlich. | Was jemand erreichen will. | Er wollte niemanden verletzen, das war nie seine ___. | Absicht | Aufsicht, Aussicht, Einsicht
+Merkmal | Kennzeichen | Ein Kennzeichen guter Texte ist Klarheit. | Daran erkennt man etwas. | Ein langer Hals ist das ___ der Giraffe. | Kennzeichen | Lesezeichen, Satzzeichen, Fragezeichen
+Einteilung | Gliederung | Die Gliederung steht schon. | Die geplante Ordnung eines Textes. | Bevor ich schreibe, mache ich eine ___ mit allen Kapiteln. | Gliederung | Lieferung, Forderung, Wanderung | Struktur
+Fachwort | Terminus | Dieser Terminus stammt aus der Medizin. | Ein fester Begriff aus einem Fach. | Der ___ stammt aus der Medizin und ist genau definiert. | Terminus | Termin, Zyklus, Rhythmus
+`],
+['s26', 'Bühne: Werte und Mut', 'Bühne', `
+Mut | Courage | Dazu gehört viel Courage. | Mut, für etwas einzustehen. | Gegen alle anderen die Wahrheit zu sagen, dazu gehört ___. | Courage | Feigheit, Garage, Blamage
+Kraft | Stärke | In der Ruhe liegt die Stärke. | Auch für die innere Kraft. | In der Krise zeigte sie innere ___ und gab nicht auf. | Stärke | Schwäche, Leere, Kälte
+Traum | Vision | Seine Vision war eine Stadt ohne Armut. | Ein großes Bild von der Zukunft. | Sie hat eine klare ___, wie die Gemeinde in zehn Jahren aussieht. | Vision | Version, Revision, Illusion
+Ausdauer | Beharrlichkeit | Beharrlichkeit zahlt sich aus. | Immer weitermachen, auch wenn es dauert. | Nach zwanzig Absagen kam die Zusage, seine ___ hat sich gelohnt. | Beharrlichkeit | Bequemlichkeit, Nachlässigkeit, Behaglichkeit
+Zusammenhalt | Gemeinschaft | Hier erlebe ich echte Gemeinschaft. | Menschen gehören zusammen und tragen sich. | Niemand ist hier allein, wir sind eine starke ___. | Gemeinschaft | Feindschaft, Landschaft, Botschaft
+Dank | Dankbarkeit | Ich blicke mit Dankbarkeit zurück. | Das Gefühl, nicht nur das Wort danke. | Voller ___ blicke ich auf das Jahr zurück, ihr habt mir so geholfen. | Dankbarkeit | Haltbarkeit, Kostbarkeit, Bitterkeit
+Freude | Begeisterung | Man spürt ihre Begeisterung. | Freude, die andere ansteckt. | Er spricht mit so viel ___ über Bienen, dass alle mitmachen wollen. | Begeisterung | Verbitterung, Bewässerung, Ernüchterung
+Hilfe für andere | Nächstenliebe | Nächstenliebe beginnt vor der Haustür. | Christlich geprägt: für andere da sein. | Dem Fremden zu helfen, ohne etwas zu erwarten, das ist ___. | Nächstenliebe | Eigenliebe, Vorliebe, Tierliebe
+Versprechen halten | Verlässlichkeit | Verlässlichkeit ist die Basis. | Man kann auf dich zählen. | Er hält jedes Versprechen, für diese ___ schätzen ihn alle. | Verlässlichkeit | Vergesslichkeit, Verletzlichkeit, Vergänglichkeit
+Chance | Gelegenheit | Nutzen Sie die Gelegenheit. | Ein guter Moment, der nicht ewig bleibt. | So ein Angebot kommt nicht wieder, nutze die ___! | Gelegenheit | Angelegenheit, Verlegenheit, Gegebenheit
+`],
+['s27', 'Alltag: Verben 3', 'Alltag', `
+sich ausruhen | sich erholen | Am Wochenende erhole ich mich. | Neue Kraft sammeln. | Nach der Operation musste er sich zwei Wochen ___. | erholen | wiederholen, überholen, nachholen
+mitnehmen | mitführen | Bitte führen Sie Ihren Ausweis mit. | Formell: etwas bei sich haben. | Auf der Reise müssen Sie immer einen gültigen Ausweis ___. | mitführen | verführen, aufführen, vorführen
+aufpassen | achtgeben | Geben Sie auf die Stufe acht. | Vorsichtig sein. Mit auf. | Hier ist es glatt, du musst auf jeden Schritt ___. | achtgeben | aufgeben, nachgeben, angeben
+weggehen | aufbrechen | Wir brechen um sechs Uhr auf. | Losgehen oder losfahren, oft zu einer Reise. | Der Weg ist lang, deshalb wollen wir schon um fünf Uhr ___. | aufbrechen | abbrechen, ausbrechen, einbrechen
+zurückgeben | zurückerstatten | Wir erstatten Ihnen das Geld zurück. | Nur für Geld. | Die Jacke war kaputt, der Laden hat mir das Geld ___. | zurückerstattet | zurückgelassen, zurückgezogen, zurückgeblieben
+wollen | beabsichtigen | Wir beabsichtigen, im Mai umzuziehen. | Formell: etwas fest vorhaben. | Die Stadt ___, hier eine neue Schule zu bauen. | beabsichtigt | beaufsichtigt, beantwortet, beanstandet
+vergessen | versäumen | Ich habe versäumt, Sie anzurufen. | Etwas nicht getan haben, das man tun sollte. | Leider habe ich es ___, rechtzeitig Bescheid zu sagen. | versäumt | versammelt, vermutet, versüßt
+stören | beeinträchtigen | Der Lärm beeinträchtigt den Schlaf. | Etwas wird dadurch schlechter. | Zu wenig Schlaf kann die Konzentration stark ___. | beeinträchtigen | beabsichtigen, beschleunigen, begünstigen
+zugeben | einräumen | Er räumte ein, dass er falschlag. | Etwas Unangenehmes sachlich zugeben. | Nach langem Zögern hat der Chef den Fehler ___. | eingeräumt | eingeladen, eingekauft, eingepackt
+weinen | in Tränen ausbrechen | Vor Freude brach sie in Tränen aus. | Ganz plötzlich anfangen zu weinen. | Als sie die Nachricht hörte, brach sie in ___ aus. | Tränen | Träume, Trauben, Trümmer
+`],
+['s28', 'Business: Marketing und Verkauf', 'Business', `
+Werbung machen für | bewerben | Wir bewerben das Produkt auf Instagram. | Ohne für: ein Produkt bewerben. | Den neuen Kurs wollen wir vor allem auf Instagram ___. | bewerben | erwerben, verwerfen, bewerfen
+auffallen | hervorstechen | Das Logo sticht hervor. | Sich deutlich von den anderen abheben. | Zwischen all den grauen Plakaten soll unseres ___. | hervorstechen | untergehen, verschwinden, hervorkramen
+Leute erreichen | ansprechen | Der Text spricht junge Eltern an. | Die Zielgruppe fühlt sich gemeint. | Mit diesem Bild wollen wir junge Eltern ___. | ansprechen | absprechen, aussprechen, versprechen
+auf den Markt bringen | einführen | Im Mai führen wir das neue Modell ein. | Etwas Neues zum ersten Mal anbieten. | Im Herbst wollen wir ein neues Modell ___. | einführen | abführen, vorführen, entführen
+wecken (Interesse) | erregen | Der Spot erregte viel Aufmerksamkeit. | Fest verbunden mit Aufmerksamkeit und Aufsehen. | Das riesige Plakat hat viel Aufmerksamkeit ___. | erregt | erlegt, erzogen, erledigt
+Kunden behalten | binden | So binden wir Kunden langfristig. | Dafür sorgen, dass sie wiederkommen. | Mit gutem Service kann man Kunden langfristig an die Firma ___. | binden | blenden, bitten, finden
+besser sein als | übertreffen | Das Ergebnis übertrifft alle Erwartungen. | Mehr als erwartet oder als andere. | Wir hatten 100 Gäste erwartet, mit 180 wurde das noch ___. | übertroffen | übertragen, übertrieben, übertreten
+zeigen, dass man anders ist | sich abheben von | Wir heben uns durch Tempo ab. | Der Unterschied zur Konkurrenz. | Durch ehrliche Beratung wollen wir uns von der Konkurrenz ___. | abheben | aufheben, anheben, ausheben
+bewerten | rezensieren | Viele Kunden rezensieren den Laden online. | Öffentlich und schriftlich beurteilen. | Nach dem Kauf können Kunden das Buch im Internet ___. | rezensieren | rezitieren, reparieren, reservieren
+verhandeln | aushandeln | Wir haben einen guten Preis ausgehandelt. | Mit Ergebnis: Am Ende steht etwas fest. | Nach langen Gesprächen konnten sie einen Rabatt von 20 Prozent ___. | aushandeln | misshandeln, ausschlafen, auswandern
+`],
+['s29', 'Menschen beschreiben', 'Alltag', `
+klug | scharfsinnig | Das war eine scharfsinnige Frage. | Erkennt schnell, worauf es ankommt. | Mit einer ___ Frage fand sie sofort den Fehler. | scharfsinnigen | stumpfsinnigen, belanglosen, einfältigen | besonnen
+freundlich | herzlich | Sie hat uns herzlich empfangen. | Warm und von Herzen. | Mit einer langen Umarmung hat sie uns ___ empfangen. | herzlich | kühl, abweisend, schroff
+stur | eigensinnig | Er ist klug, aber eigensinnig. | Macht es nur auf seine Art. | Sie hört auf niemanden und macht alles auf ihre Art, sie ist sehr ___. | eigensinnig | nachgiebig, folgsam, einsichtig
+vorsichtig | besonnen | Sie reagierte besonnen. | Ruhig nachdenken, dann handeln. | Alle gerieten in Panik, nur der Pilot blieb ruhig und ___. | besonnen | kopflos, hektisch, besessen
+schüchtern | zurückhaltend | Er ist anfangs zurückhaltend. | Positiver als schüchtern. | Anfangs spricht er wenig und ist ___, später taut er auf. | zurückhaltend | aufdringlich, vorlaut, draufgängerisch
+faul | träge | Nach dem Essen werde ich träge. | Ohne Schwung, auch nur für kurze Zeit. | Nach dem großen Essen waren alle satt und ___. | träge | munter, flink, rastlos
+hübsch | ansehnlich | Das ist ein ansehnlicher Garten. | Etwas altmodisch, auch für Dinge und Summen. | Früher war das Haus verfallen, heute ist es wieder ganz ___. | ansehnlich | hässlich, unansehnlich, ansässig
+geizig | knauserig | Beim Trinkgeld ist er knauserig. | Umgangssprachlich, gibt ungern Geld aus. | Er ist reich, aber beim Trinkgeld total ___. | knauserig | spendabel, freigebig, großzügig
+ehrlich und direkt | unverblümt | Sie sagte unverblümt, was sie dachte. | Ohne es schönzureden. | Ohne Umwege sagte sie ihm ___ die Meinung. | unverblümt | verschlüsselt, andeutungsweise, verlogen
+sympathisch | liebenswert | Er ist ein liebenswerter Chaot. | Man muss ihn einfach mögen, auch mit Fehlern. | Er vergisst alles, aber man muss ihn mögen, er ist ein ___ Chaot. | liebenswerter | unausstehlicher, boshafter, gefährlicher | herzlich
+`],
+['s30', 'Uni und Business: Zahlen beschreiben', 'Uni', `
+steigen | zunehmen | Die Zahl der Nutzer nimmt zu. | Mehr werden. | Seit der Kampagne hat die Zahl der Besucher deutlich ___. | zugenommen | abgenommen, zugegeben, zugehört
+sinken | zurückgehen | Die Kosten sind zurückgegangen. | Weniger werden, ruhig und sachlich. | Letztes Jahr waren es 500, heute 300: Die Zahl ist ___. | zurückgegangen | angestiegen, zurückgekehrt, gewachsen
+gleich bleiben | stagnieren | Der Umsatz stagniert seit zwei Jahren. | Leicht negativ: Es geht nicht voran. | Seit drei Jahren wächst nichts mehr, der Umsatz ___. | stagniert | explodiert, klettert, studiert
+mehr als | über | Über 60 Prozent stimmten zu. | Kürzer, direkt vor der Zahl. | Mit 61 Prozent war ___ die Hälfte dafür. | über | knapp, weniger als, exakt
+fast die Hälfte | knapp | Knapp die Hälfte war dagegen. | Etwas weniger als die genannte Zahl. | 49 von 100 Leuten, also ___ die Hälfte, waren dagegen. | knapp | genau, mehr als, weit über
+die meisten | der Großteil | Der Großteil der Befragten ist unter 30. | Viel mehr als die Hälfte. | 85 Prozent sind unter 30, also der ___ der Befragten. | Großteil | Bruchteil, Nachteil, Vorteil
+sehr wenige | eine Minderheit | Nur eine Minderheit liest Zeitung. | Weniger als die Hälfte. | Nur 8 Prozent stimmten dagegen, sie waren in der ___. | Minderheit | Mehrheit, Überzahl, Gesamtheit
+verdoppeln | auf das Doppelte steigern | Wir haben den Umsatz auf das Doppelte gesteigert. | Aus 100 werden 200. | Von 50 auf 100 Kunden: Wir haben die Zahl auf das ___ gesteigert. | Doppelte | Dreifache, Halbe, Zehnfache
+ungefähr gleich | vergleichbar | Die Ergebnisse sind vergleichbar. | Ähnlich genug, um sie nebeneinanderzustellen. | Beide Gruppen hatten 70 Punkte, die Leistungen sind ___. | vergleichbar | gegensätzlich, unvereinbar, grundverschieden
+insgesamt | alles in allem | Alles in allem war es ein gutes Jahr. | Alles zusammen betrachtet. | Es gab kleine Probleme, aber alles in ___ war es ein gutes Jahr. | allem | einigem, nichts, wenigem
+`],
 ];
 
 const list = s => (s ? s.split(',').map(x => x.trim()).filter(Boolean) : []);

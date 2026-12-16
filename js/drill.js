@@ -14,6 +14,7 @@ import W5 from './content/w5.js';
 import W6 from './content/w6.js';
 import { synItems } from './content/synonyme.js';
 import { eselItems } from './content/esel.js';
+import { artikelItems } from './content/artikel.js';
 import { PAIRS, WO_KEY, woItems } from './content/wowohin.js';
 
 export const CONTENT = { w1: W1, w2: W2, w3: W3, w4: W4, w5: W5, w6: W6 };
@@ -206,7 +207,7 @@ export function itemById(id) {
   if (!byId) {
     byId = new Map();
     WORLDS.forEach((w, wi) => { for (const it of worldItems(w.id)) byId.set(it.id, { ...it, wi }); });
-    for (const it of [...synItems(), ...eselItems(), ...woItems()]) byId.set(it.id, it);
+    for (const it of [...synItems(), ...eselItems(), ...artikelItems(), ...woItems()]) byId.set(it.id, it);
   }
   return byId.get(id) || null;
 }
