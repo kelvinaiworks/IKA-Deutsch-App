@@ -8,6 +8,21 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Deutsch">
 <meta name="theme-color" content="#EFF0EA">
+<script>
+// Before the first paint, so a dark start never flashes light. "auto" follows the iPhone.
+(() => {
+  const KEY = 'ika-deutsch-theme', system = matchMedia('(prefers-color-scheme: dark)');
+  const get = () => { try { return localStorage.getItem(KEY) || 'auto'; } catch (_) { return 'auto'; } };
+  const paint = () => {
+    const m = get(), dark = m === 'dunkel' || (m === 'auto' && system.matches);
+    document.documentElement.dataset.theme = dark ? 'dunkel' : 'hell';
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#071C16' : '#EFF0EA';
+  };
+  window.appTheme = { get, set(m) { try { localStorage.setItem(KEY, m); } catch (_) {} paint(); } };
+  system.addEventListener('change', paint);
+  paint();
+})();
+</script>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-180.png?v=2">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -17,6 +32,7 @@
 </head>
 <body>
 <main id="app"></main>
+<nav id="nav" class="nav glas" aria-label="Bereiche" hidden></nav>
 <div id="say" class="vh" role="status"></div>
 <div id="toast" role="status"></div>
 <script type="module" src="js/app.js"></script>
