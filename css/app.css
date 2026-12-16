@@ -309,3 +309,21 @@ p { margin: 6px 0; }
 .flip.long .face b { font-size: 25px; line-height: 1.25; }
 .flip.long .face .hook { font-size: 23px; line-height: 1.4; font-weight: 500; }
 .flip.long .face .hook b { font-size: inherit; line-height: inherit; }
+
+/* Home: one thing to do, everything else small */
+.streakline { display: flex; align-items: center; gap: 6px; }
+.streakline .flame { font-size: 22px; }
+.hero { margin-top: 18px; padding: 22px 20px 14px; }
+.hero h2 { font-size: 26px; line-height: 1.15; font-weight: 800; margin: 6px 0; }
+.hero .btn { margin-top: 16px; }
+.sect { margin: 26px 0 10px; }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.tile { font: inherit; color: inherit; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-height: 68px; min-width: 0; cursor: pointer; }
+.tile b, .tile span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile span { font-size: 14px; color: var(--mute); }
+.tile:active, .cardbtn:active { transform: scale(.98); }
+/* Terms of a text */
+.terms { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.term { font-size: 15px; font-weight: 650; border: 1.5px solid var(--line); border-radius: 99px; padding: 5px 12px; }
+.term.on { background: #DDEFD9; border-color: #DDEFD9; color: var(--deep); }
+summary.linkbtn { list-style: none; display: block; }

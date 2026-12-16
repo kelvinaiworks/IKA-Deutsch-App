@@ -1,6 +1,8 @@
 // All learning data lives in one JSON object in localStorage (only on this iPhone).
 // State changes are pure functions so they can be tested with Deno; load/save touch storage.
 
+import { estimateOldPractice } from './practice.js';
+
 export const STORAGE_KEY = 'ika-deutsch-v1';
 export const SCHEMA = 1;
 
@@ -10,8 +12,9 @@ export function emptyState(now = new Date()) {
     createdAt: now.toISOString(),
     settings: { lastMinutes: 15 },
     history: [],   // finished or aborted rounds: {date, minutes, startedAt, endedAt, blocks:[{id, minutes, seconds, done}]}
-    cards: [],     // review cards (Task 5)
-    progress: {},  // worlds/levels (Task 3/4)
+    practice: {},  // seconds per day practised outside a round, see practice.js
+    cards: [],     // review cards
+    progress: {},  // worlds/levels
     current: null, // round in progress, so closing the app does not lose it
   };
 }
@@ -23,6 +26,7 @@ export function migrate(raw) {
   if (!Array.isArray(s.history)) s.history = [];
   if (!Array.isArray(s.cards)) s.cards = [];
   if (typeof s.progress !== 'object' || s.progress === null) s.progress = {};
+  if (!raw.practice || typeof raw.practice !== 'object') s.practice = estimateOldPractice(s.progress);
   s.schema = SCHEMA;
   return s;
 }
@@ -67,6 +71,14 @@ export function finishBlock(state, done, now = Date.now()) {
   return { ...state, current: { ...c, blocks, index: c.index + 1, blockStartedAt: now } };
 }
 
+// The app goes to the background: keep the time so far, the pause itself does not count.
+export function pauseBlock(state, now = Date.now()) {
+  const c = state.current;
+  if (!c || !c.blocks[c.index]) return state;
+  const add = Math.max(0, Math.round((now - c.blockStartedAt) / 1000));
+  return { ...state, current: { ...c, blockStartedAt: now, blocks: c.blocks.map((b, i) => i === c.index ? { ...b, seconds: b.seconds + add } : b) } };
+}
+
 export function isRoundOver(state) {
   return !!state.current && state.current.index >= state.current.blocks.length;
 }
@@ -93,14 +105,14 @@ export function practicedSeconds(entry) {
 
 export function todayStats(state, date) {
   const today = state.history.filter(h => h.date === date);
-  return { rounds: today.length, seconds: today.reduce((s, h) => s + practicedSeconds(h), 0) };
+  return { rounds: today.length, seconds: today.reduce((s, h) => s + practicedSeconds(h), 0) + (state.practice?.[date] || 0) };
 }
 
 export function totals(state) {
   return {
     rounds: state.history.length,
-    seconds: state.history.reduce((s, h) => s + practicedSeconds(h), 0),
-    days: new Set(state.history.map(h => h.date)).size,
+    seconds: state.history.reduce((s, h) => s + practicedSeconds(h), 0) + Object.values(state.practice || {}).reduce((s, n) => s + n, 0),
+    days: new Set([...state.history.map(h => h.date), ...Object.keys(state.practice || {})]).size,
   };
 }
 

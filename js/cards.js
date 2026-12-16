@@ -9,12 +9,27 @@ export const MAX_BOX = 5;
 export const REVIEW_MAX = 20;      // at most this many cards in one review
 export const KEEP_PER_LEVEL = 2;   // a passed level also sends 2 right answers to the deck, so rules stay fresh
 
+// How many days a review may move so that no single day gets flooded. One day stays one day.
+const SLACK = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 5 };
+
+// The quietest day around the planned one. Equal days: the one closest to the plan, then the earlier one.
+export function quietDay(cards, today, box) {
+  const load = {};
+  for (const c of cards) load[c.due] = (load[c.due] || 0) + 1;
+  let best = null;
+  for (let off = 0; off <= SLACK[box]; off++) for (const d of off ? [-off, off] : [0]) {
+    const due = addDays(today, INTERVALS[box] + d), n = load[due] || 0;
+    if (!best || n < best.n) best = { due, n };
+  }
+  return best.due;
+}
+
 export function addDays(dateStr, n) {
   const [y, m, d] = dateStr.split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
-// Every mistake becomes a card due today (also old mistakes from before Task 5).
+// Every mistake becomes a card, due on the given day.
 export function syncFromMistakes(cards, mistakes, today) {
   const have = new Set(cards.map(c => c.id));
   const add = Object.keys(mistakes || {}).filter(id => !have.has(id) && itemById(id))
@@ -26,7 +41,13 @@ export function syncFromMistakes(cards, mistakes, today) {
 export function addKeepers(cards, ids, today, rng = Math.random) {
   const have = new Set(cards.map(c => c.id));
   const pick = shuffle(ids.filter(id => !have.has(id)), rng).slice(0, KEEP_PER_LEVEL);
-  return [...cards, ...pick.map(id => ({ id, box: 2, due: addDays(today, INTERVALS[2]) }))];
+  return pick.reduce((all, id) => [...all, { id, box: 2, due: quietDay(all, today, 2) }], cards);
+}
+
+// Wrong again in a level or training although the card had moved up: back to box 1, tomorrow.
+export function relapse(cards, ids, today) {
+  const bad = new Set(ids);
+  return cards.map(c => bad.has(c.id) && c.box > 1 ? { ...c, box: 1, due: addDays(today, 1) } : c);
 }
 
 export const dueList = (cards, today) =>
@@ -43,7 +64,7 @@ export function grade(cards, id, correct, today) {
   return cards.map(c => {
     if (c.id !== id) return c;
     const box = correct ? Math.min(MAX_BOX, c.box + 1) : 1;
-    return { ...c, box, due: addDays(today, INTERVALS[box]) };
+    return { ...c, box, due: quietDay(cards.filter(x => x.id !== id), today, box) };
   });
 }
 

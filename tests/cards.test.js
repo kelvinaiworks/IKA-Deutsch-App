@@ -37,7 +37,7 @@ Deno.test('due list, review size and keepers', () => {
   assertEquals(C.reviewItems(many, T, seeded()).length, C.REVIEW_MAX);
   const kept = C.addKeepers(cards, ['w1-1-1', 'w1-1-5', 'w1-1-6', 'w1-1-7'], T, seeded(3));
   assertEquals(kept.length, cards.length + C.KEEP_PER_LEVEL);
-  assert(kept.slice(-2).every(c => c.box === 2 && c.due === '2026-12-17' && c.id !== 'w1-1-1'));
+  assert(kept.slice(-2).every(c => c.box === 2 && ['2026-12-16', '2026-12-17', '2026-12-18'].includes(c.due) && c.id !== 'w1-1-1'));
   assertEquals(C.deckStats(kept, T).byBox, [3, 3, 0, 0, 0]);
 });
 

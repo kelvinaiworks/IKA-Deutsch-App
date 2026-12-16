@@ -7,7 +7,7 @@ export const TIME_OPTIONS = [5, 10, 15, 20, 30];
 export const BLOCKS = {
   wiederholung: { title: 'Wiederholung', short: 'Karten', task: 5, text: 'Karten von gestern und vorgestern. Erst antworten, dann aufdecken.' },
   grammatik:    { title: 'Grammatik-Level', short: 'Grammatik', task: 4, text: 'Ein Level auf deiner Karte. Am Ende jeder Welt wartet ein Boss.' },
-  sprechen:     { title: 'Sprech-Challenge', short: 'Sprechen', task: 6, text: 'Ein Thema, ein Timer. Danach anhören und jedes "ähm" antippen.' },
+  sprechen:     { title: 'Sprech-Challenge', short: 'Sprechen', task: 6, text: 'Sprechen, anhören, jedes "ähm" antippen. Nach einem Text: eine Minute zusammenfassen, zwei Versuche.' },
   lesen:        { title: 'Lese-Check', short: 'Lesen', task: 7, text: '' },
   autoscroll:   { title: 'Auto-Scroll-Training', short: 'Tempo', task: 7, text: 'Text läuft wie ein Teleprompter, etwas schneller als dein Tempo. Laut mitlesen.' },
   synonyme:     { title: 'Synonym-Trainer', short: 'Synonyme', task: 8, text: '10 neue Wörter als Karten, danach der Test.' },
@@ -23,6 +23,9 @@ export const TABLE = {
   20: { wiederholung: 2, grammatik: 3, synonyme: 5, lesen: 7, sprechen: 3 },
   30: { wiederholung: 3, grammatik: 6, synonyme: 6, lesen: 7, sprechen: 5, autoscroll: 3 },
 };
+
+export const CARDS_PER_MIN = 5;     // about 12 seconds per card, with the explanation after a mistake
+export const REVIEW_MAX_MIN = 10;
 
 // Any value is snapped down to the nearest offered option, never below 5.
 export function snapMinutes(min) {
@@ -64,6 +67,17 @@ export function buildRound(minutes, opts = {}) {
     const target = plan.grammatik ? 'grammatik' : 'sprechen';
     plan[target] += plan.wiederholung;
     plan.wiederholung = 0;
+  }
+
+  // Many cards waiting: review gets more time, taken from new material (synonyms first, then grammar).
+  // A leftover under 3 minutes is too short for a level, so review takes it as well.
+  if (opts.dueCards > 0 && plan.wiederholung) {
+    let need = Math.min(REVIEW_MAX_MIN, Math.ceil(opts.dueCards / CARDS_PER_MIN)) - plan.wiederholung;
+    for (const id of ['synonyme', 'grammatik']) {
+      if (need <= 0 || !plan[id]) continue;
+      const take = plan[id] - need < 3 ? plan[id] : need;
+      plan[id] -= take; plan.wiederholung += take; need -= take;
+    }
   }
 
   // Reading aloud is measured once a day; after that the reading check is silent again.

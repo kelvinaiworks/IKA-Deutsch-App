@@ -5,12 +5,12 @@ import { practicedSeconds } from './store.js';
 
 /* ---------- Rules ---------- */
 
-// A day counts for the streak from 4 minutes of real practice. A 5-minute round finished
+// A day counts for the streak from 4 minutes of real practice, in a round or outside of it. A 5-minute round finished
 // a little early (80 %) still counts; tapping through in seconds does not.
 export const STREAK_MIN_SECONDS = 240;
 export const XP_PER_MINUTE = 10;
 export const XP_FULL_ROUND = 20;     // all blocks done and at least 80 % of the planned time
-export const XP_LEVEL = 30;          // per finished level (Task 4)
+export const XP_LEVEL = 30;          // per finished level
 export const XP_BOSS = 100;          // per beaten boss
 export const JOKER_EVERY = 7;        // one streak joker per 7 counted days in a row
 export const JOKER_MAX = 2;
@@ -78,7 +78,8 @@ export function totalXp(state) {
   const bosses = Object.keys(state.progress.bosses || {}).length * XP_BOSS;
   const packs = p => Object.keys(p?.packs || {}).length * XP_LEVEL;
   const syn = packs(state.progress.syn) + packs(state.progress.esel);
-  return rounds + levels + bosses + syn;
+  const free = Object.values(state.practice || {}).reduce((s, n) => s + Math.floor(n / 60) * XP_PER_MINUTE, 0);
+  return rounds + levels + bosses + syn + free;
 }
 
 export function rankFor(xp) {
@@ -100,11 +101,12 @@ const addDays = (dateStr, n) => {
 export function secondsByDay(state) {
   const map = {};
   for (const h of state.history) map[h.date] = (map[h.date] || 0) + cappedSeconds(h);
+  for (const [d, n] of Object.entries(state.practice || {})) map[d] = (map[d] || 0) + n;
   return map;
 }
 
 /**
- * Walks every day from the first round up to today.
+ * Walks every day from the first practice up to today.
  * Counted day: streak +1 (every 7th earns a joker, max 2).
  * Missed day before today: a joker covers it (streak stays), otherwise the streak resets.
  * Today not yet counted: the streak is still alive, it just has not grown today.

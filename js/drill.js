@@ -14,6 +14,7 @@ import W5 from './content/w5.js';
 import W6 from './content/w6.js';
 import { synItems } from './content/synonyme.js';
 import { eselItems } from './content/esel.js';
+import { PAIRS, WO_KEY, woItems } from './content/wowohin.js';
 
 export const CONTENT = { w1: W1, w2: W2, w3: W3, w4: W4, w5: W5, w6: W6 };
 export const PASS = 0.8;          // levels, boss and placement: 80 % right on the first try
@@ -39,7 +40,7 @@ const sample = (arr, n, rng) => shuffle(arr, rng).slice(0, n);
 
 /* ---------- items ---------- */
 
-// Every written item of a world, with a stable id for the mistake list (Task 5 builds cards from it).
+// Every written item of a world, with a stable id for the mistake list and the review cards.
 export function worldItems(wid) {
   const levels = CONTENT[wid] || [];
   return levels.flatMap((lv, li) => (lv.items || []).map((it, i) => ({ ...it, id: `${wid}-${li + 1}-${i + 1}`, li })));
@@ -205,7 +206,7 @@ export function itemById(id) {
   if (!byId) {
     byId = new Map();
     WORLDS.forEach((w, wi) => { for (const it of worldItems(w.id)) byId.set(it.id, { ...it, wi }); });
-    for (const it of [...synItems(), ...eselItems()]) byId.set(it.id, it);
+    for (const it of [...synItems(), ...eselItems(), ...woItems()]) byId.set(it.id, it);
   }
   return byId.get(id) || null;
 }
@@ -228,3 +229,66 @@ export function extendRun(run, items) {
   const start = run.items.length;
   return { ...run, items: [...run.items, ...items], queue: [...run.queue, ...items.map((_, i) => start + i)] };
 }
+
+/* ---------- weak spots ---------- */
+
+export const WEAK_SIZE = 12;
+// How much an old mistake still counts, by review box. A sentence that sits in box 5 is no weak spot any more.
+const WEAK_BY_BOX = { 1: 1, 2: 0.8, 3: 0.4, 4: 0.2, 5: 0 };
+
+// Level key of a grammar sentence ("w2-6-3" -> "w2-6"). Synonyms and Eselsbrücken have none.
+export function levelOf(id) {
+  if (id.startsWith('wo-')) return WO_KEY;
+  const m = /^(w\d+-\d+)-\d+$/.exec(id);
+  return m ? m[1] : null;
+}
+
+// Levels with the most open mistakes first: [{ key, wi, li, title, world, n, weight }], n = sentences not sitting yet.
+export function weakSpots(mistakes = {}, cards = []) {
+  const box = new Map(cards.map(c => [c.id, c.box]));
+  const by = {};
+  for (const [id, count] of Object.entries(mistakes)) {
+    const key = levelOf(id);
+    if (!key || !itemById(id)) continue;
+    const w = count * (WEAK_BY_BOX[box.get(id)] ?? 1);
+    if (!w) continue;
+    (by[key] ||= { key, n: 0, weight: 0 }).weight += w;
+    by[key].n++;
+  }
+  return Object.values(by).map(s => {
+    const [wid, lv] = s.key.split('-');
+    const wi = WORLDS.findIndex(w => w.id === wid), li = +lv - 1;
+    return { ...s, wi, li, title: WORLDS[wi].levels[li], world: WORLDS[wi].name };
+  }).sort((a, b) => b.weight - a.weight || a.key.localeCompare(b.key));
+}
+
+// 12 sentences from one weak level, earlier mistakes first. "Wo oder wohin?" has its own sentence pairs:
+// the same place once as a goal and once as a position, because the difference is what has to click.
+export function weakItems(key, mistakes = {}, rng = Math.random) {
+  if (key === WO_KEY) return shuffle(sample(PAIRS, WEAK_SIZE / 2, rng).flat(), rng);
+  const [wid, lv] = key.split('-');
+  const pool = worldItems(wid).filter(it => it.li === +lv - 1);
+  const wrong = shuffle(pool.filter(it => mistakes[it.id]), rng), rest = shuffle(pool.filter(it => !mistakes[it.id]), rng);
+  return shuffle([...wrong, ...rest].slice(0, WEAK_SIZE), rng);
+}
+
+/* ---------- a drill in progress, kept when the app closes ---------- */
+
+export const DRILL_KEY = 'ika-deutsch-drill';
+export const DRILL_DAYS = 3;
+
+export function saveDrill(d, storage = globalThis.localStorage, now = Date.now()) {
+  const { kind, wi, li, info, run } = d;
+  try { storage.setItem(DRILL_KEY, JSON.stringify({ kind, wi, li, info, run, savedAt: now })); } catch (_) {}
+}
+export function clearDrill(storage = globalThis.localStorage) { try { storage.removeItem(DRILL_KEY); } catch (_) {} }
+
+// null when there is nothing to continue: too old, broken, or not one answer given.
+export function loadDrill(storage = globalThis.localStorage, now = Date.now()) {
+  try {
+    const d = JSON.parse(storage.getItem(DRILL_KEY));
+    const ok = d && d.run.items.length && d.run.pos > 0 && now - d.savedAt < DRILL_DAYS * 86400000;
+    return ok ? d : null;
+  } catch (_) { return null; }
+}
+export const sameDrill = (d, kind, wi, li) => !!d && d.kind === kind && (d.wi ?? null) === (wi ?? null) && (d.li ?? null) === (li ?? null);

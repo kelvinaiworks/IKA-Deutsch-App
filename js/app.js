@@ -8,6 +8,7 @@ import * as C from './cards.js';
 import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
+import * as T from './practice.js';
 import * as R from './reading.js';
 import * as A from './aloud.js';
 import * as Q from './syn.js';
@@ -32,7 +33,8 @@ let lese = null;       // the reading check in progress
 let scroller = null;   // the teleprompter in progress
 let flash = null;      // the synonym flashcards in progress
 let talk = null;       // the speaking challenge in progress
-let drill = null;      // the level, boss or test being played (not stored: closing the app restarts it)
+let drill = null;      // the level, boss or test being played (kept in its own storage key, see saveDrill)
+let weakFrom = 'home'; // where the weak spot list was opened
 let autoNext = null;   // timer that moves on after a right answer
 
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -57,52 +59,40 @@ async function autoSync(force = false) {
   if (force) toast(r.ok ? 'An GitHub gesendet' : r.error);
 }
 
-// Daily reminder. The private half of this key pair is a secret in IKA-Deutsch-Daten; this half is public.
-const VAPID_PUBLIC = 'BAR6n25F1UOKuFZbMiPPeUmqLYkDDLrukvkk1qAPBH_SQkDliVG9e-6RNZoWlWwGg6bYjfi3FRiNmu8Rw-8rLyw';
-const pushReady = () => 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
-const b64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-
-const pushZeiten = () => ({ morgen: 8, abend: 20, ...(sync.pushZeiten || {}) });
-
-function hourSelect(slot, label, hours) {
-  const cur = pushZeiten()[slot];
-  return `<label class="small" style="display:flex;justify-content:space-between;align-items:center;margin:8px 0">${label}
-    <select data-zeit="${slot}" style="font:inherit;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:transparent">
-      ${hours.map(h => `<option value="${h}" ${h === cur ? 'selected' : ''}>${h} Uhr</option>`).join('')}
-      <option value="" ${cur === null ? 'selected' : ''}>aus</option>
-    </select></label>`;
-}
-
-// Sends the current push address plus the chosen hours to GitHub (push.json).
-async function sendPush(sub) {
-  const r = await Y.savePush(sub.toJSON(), pushZeiten(), sync.token);
-  if (r.ok) { sync = { ...sync, pushEndpoint: sub.endpoint }; Y.saveSync(sync); }
-  return r;
-}
-
-function pushCard() {
-  let body;
-  if (!standalone || !pushReady()) body = '<p class="small mute">Mitteilungen gehen nur in der App vom Home-Bildschirm, nicht in Safari.</p>';
-  else if (!sync.token) body = '<p class="small mute">Zuerst oben den GitHub-Schlüssel speichern. Darüber sieht die Erinnerung, ob du heute schon geübt hast.</p>';
-  else if (Notification.permission === 'denied') body = '<p class="small"><span class="skip">Mitteilungen sind blockiert.</span> In den iPhone-Einstellungen unter Mitteilungen die App "Deutsch" erlauben, dann hier neu verbinden.</p><button class="btn ghost" data-action="pushOn">Neu verbinden</button>';
-  else if (sync.pushAt && Notification.permission === 'granted') body = `
-    <p class="small"><span class="ok">✓ An</span> seit ${timeText(sync.pushAt)}</p>
-    ${hourSelect('morgen', 'Morgens', [5, 6, 7, 8, 9, 10, 11, 12])}
-    ${hourSelect('abend', 'Abends', [16, 17, 18, 19, 20, 21, 22])}
-    <p class="small mute">Nur, wenn du an dem Tag noch nicht geübt hast. Die Mitteilung kann bis zu 30 Minuten später kommen.</p>
-    <button class="btn" data-action="pushTest">Test-Mitteilung</button>
-    <button class="btn ghost" data-action="pushOn">Neu verbinden</button>`;
-  else body = `
-    <p class="small mute">Morgens eine Erinnerung, abends eine zweite, wenn deine Streak in Gefahr ist. Die Uhrzeiten stellst du danach hier ein. Hast du schon geübt, kommt nichts.</p>
-    <button class="btn" data-action="pushOn">Mitteilungen erlauben</button>`;
-  return `<div class="card"><h2>Erinnerung</h2>${body}</div>`;
-}
-
 const timeText = ms => {
   const d = new Date(ms);
   const sameDay = localDate(d) === today();
   return (sameDay ? 'heute ' : d.toLocaleDateString('de-DE') + ' ') + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 };
+
+/* ---------- practice clock (outside a round) ---------- */
+// A round measures its own blocks. Everything started from the home screen is measured here.
+let lastInput = Date.now(), lastBeat = Date.now(), unsaved = 0;
+for (const ev of ['pointerdown', 'keydown', 'scroll', 'touchmove']) window.addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true, capture: true });
+
+function practising() {
+  if (state.current || document.visibilityState !== 'visible') return false;
+  if (screen === 'ueben') return drill?.view === 'q';
+  if (screen === 'karten') return true;
+  if (screen === 'tempo') return scroller?.phase === 'lauf' && !scroller.paused;
+  if (screen === 'lesen') return ['read', 'laut', 'fragen'].includes(lese?.phase);
+  return screen === 'sprechen' && ['rec', 'listen'].includes(talk?.phase);
+}
+
+function flushPractice() {
+  if (unsaved < 1) return;
+  const s = Math.floor(unsaved); unsaved -= s;
+  commit(T.addPractice(state, today(), s));
+}
+
+setInterval(() => {
+  const now = Date.now();
+  // Recording, playback and the teleprompter run without touching the screen.
+  const handsFree = !!audio || screen === 'tempo' || !!document.querySelector('audio') && !document.querySelector('audio').paused;
+  if (practising()) unsaved += T.activeSeconds(lastBeat, now, lastInput, handsFree);
+  lastBeat = now;
+  if (unsaved >= 15) flushPractice();
+}, 1000);
 
 /* ---------- helpers ---------- */
 const mmss = s => `${Math.floor(s / 60)}:${String(Math.max(0, Math.floor(s % 60))).padStart(2, '0')}`;
@@ -136,6 +126,7 @@ async function keepAwake(on) {
 
 /* ---------- screens ---------- */
 function show(name) {
+  flushPractice();
   if (name !== screen) { stopAudio(true); stopScroll(); }
   screen = name;
   clearInterval(tick);
@@ -147,80 +138,136 @@ function show(name) {
 }
 
 function render() {
-  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel };
+  const views = { home, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, schwach, fortschritt };
   $app.innerHTML = `<div class="fade">${views[screen]()}</div>`;
   if (screen === 'runde') startTicker();
 }
 
+// The one thing that is due now. Returns what the big card on the home screen shows.
+function todayStep() {
+  if (state.current) return { top: 'Runde läuft', title: `Weiter mit Block ${state.current.index + 1} von ${state.current.blocks.length}`, note: '', btn: 'Runde fortsetzen', action: 'resume' };
+  const open = D.loadDrill();
+  if (open) return { top: 'Angefangen', title: open.info.title, note: open.kind === 'frei' ? 'Dein Stand ist gespeichert.' : `Weiter bei Aufgabe ${Math.min(open.run.pos + 1, open.run.queue.length)} von ${open.run.queue.length}`, btn: 'Weitermachen', action: 'drillResume' };
+  if (!state.progress.placement) return { top: 'Zum Start', title: 'Einstufungstest', note: '21 Aufgaben, etwa 5 Minuten. Danach startest du an der richtigen Stelle.', btn: 'Test starten', action: 'placement' };
+  const due = C.dueCount(state.cards, today()), weak = weakSpots()[0], next = G.nextStep(state.progress), text = nextRead();
+  const steps = T.dayPlan(state.progress, today(), { due, weak: !!weak, hasLevel: !!next, hasText: !!text });
+  const i = steps.findIndex(s => !s.done);
+  if (i < 0) return { top: 'Für heute fertig', title: 'Alles geschafft, stark!', note: due ? `${due} Karten warten noch. Sie kommen morgen dran, oder du nimmst sie gleich mit.` : 'Wenn du noch Lust hast, such dir unten etwas aus.', btn: due ? 'Noch mehr wiederholen' : null, action: 'playReview' };
+  const s = steps[i];
+  const read = R.readToday(state.progress.reading, [...LANG, ...TEXTE], today());
+  const card = {
+    review: () => ({ title: `${s.n} ${s.n === 1 ? 'Karte' : 'Karten'} wiederholen`, note: `etwa ${Math.ceil(s.n / 5)} Min${due > s.n ? ` · ${due} sind fällig, ${s.n} reichen für heute` : ''}`, action: 'playReview' }),
+    schwach: () => ({ title: weak.title, note: `etwa 3 Min · deine größte Schwachstelle, ${weak.n} ${weak.n === 1 ? 'Satz sitzt' : 'Sätze sitzen'} noch nicht`, action: 'weakTop' }),
+    level: () => ({ title: next.title, note: `etwa 3 Min · ${next.type === 'boss' ? 'Boss-Kampf' : 'neues Level'}, ${next.world}`, action: 'playNextHome' }),
+    lesen: () => ({ title: text.titel, note: `etwa ${R.READ_MINUTES} Min · lesen und Fragen beantworten`, action: 'readStart' }),
+    sprechen: () => read ? { title: 'Text in 1 Minute zusammenfassen', note: `etwa 4 Min · "${read.titel}", zwei Versuche`, action: 'talkStart' }
+      : { title: 'Frei sprechen', note: `etwa 3 Min · ${todayTalkTopic().text}`, action: 'talkStart' },
+  }[s.id]();
+  return { top: `Heute für dich · Schritt ${i + 1} von ${steps.length}`, btn: 'Jetzt starten', ...card };
+}
+
 function home() {
-  const t = S.todayStats(state, today());
-  const all = S.totals(state);
-  const c = state.current;
-  const todayLine = t.rounds
-    ? `Heute geschafft: <b>${t.rounds} ${t.rounds === 1 ? 'Runde' : 'Runden'}</b>, ${minText(t.seconds)} geübt.`
-    : 'Heute noch keine Runde.';
+  const t = S.todayStats(state, today()), st = G.streakInfo(state, today());
+  const c = state.current, h = todayStep();
+  const tile = (attr, name, note) => `<button class="tile" ${attr}><b>${name}</b><span>${note}</span></button>`;
+  const weak = weakSpots()[0], m = G.mapStats(state.progress), due = C.dueCount(state.cards, today());
   return `
-    <div class="bar"><span class="mute small">Deutsch</span>
+    <div class="bar"><span class="streakline"><span class="flame ${st.todayCounted ? 'lit' : ''}" aria-hidden="true">🔥</span><b>${st.streak} ${st.streak === 1 ? 'Tag' : 'Tage'}</b></span>
       <button class="icon-btn" data-go="einstellungen">Einstellungen</button></div>
     <h1>${greeting()}, Kelvin.</h1>
-    <p class="mute">${todayLine}</p>
+    <p class="mute">${t.seconds ? `Heute ${minText(t.seconds)} geübt. ` : ''}${st.todayCounted ? '<b class="ok">Der Tag zählt ✓</b>' : `Noch ${Math.ceil(st.todayMissingSeconds / 60)} Min, dann zählt der Tag.`}</p>
 
-    ${c ? `
-      <button class="btn lemon-btn" data-action="resume">Runde fortsetzen (Block ${c.index + 1} von ${c.blocks.length})</button>
-      <button class="btn ghost" data-action="abort">Runde beenden</button>`
-    : `<button class="btn" data-go="zeit">Runde starten</button>`}
+    <section class="card deep hero">
+      <span class="small lemon">${h.top}</span>
+      <h2>${h.title}</h2>
+      ${h.note ? `<p class="small mute">${h.note}</p>` : ''}
+      ${h.btn ? `<button class="btn lemon-btn" data-action="${h.action}">${h.btn}</button>` : ''}
+    </section>
+    ${c ? '<button class="btn ghost" data-action="abort">Runde beenden</button>' : `
+    <div class="row">
+      <button class="btn ghost" data-go="zeit">Runde starten</button>
+      <button class="btn ghost" data-action="talkStart">Sprechen</button>
+    </div>
 
-    ${statusCard()}
-    ${!c && C.dueCount(state.cards, today()) ? `
-      <div class="card">
-        <h2>Wiederholung: ${C.dueCount(state.cards, today())} ${C.dueCount(state.cards, today()) === 1 ? 'Karte' : 'Karten'} fällig</h2>
-        <p class="small mute">Kommt auch automatisch in deiner nächsten Runde.</p>
-        <button class="btn ghost" data-action="playReview">Jetzt wiederholen</button>
-      </div>` : ''}
-    ${state.progress.placement ? '' : `
-      <div class="card">
-        <h2>Einstufungstest</h2>
-        <p class="small mute">21 Aufgaben zu Artikeln, Fällen und Satzbau, ca. 5 Minuten. Danach weißt du, wo du stehst. Schaffst du 6 von 7 in einer Welt, öffnet sich die nächste sofort.</p>
-        <button class="btn lemon-btn" data-action="placement">Test starten</button>
-      </div>`}
-    ${mapCard()}
-    ${c ? '' : `<button class="card cardbtn" data-action="readStart">
-      <h2 style="margin:0">Lese-Check</h2>
-      <span class="small mute">${nextRead() ? `Nächster Text: ${nextRead().titel}` : 'Alle Texte gelesen'}</span>
+    <h2 class="sect">Frei üben</h2>
+    <div class="tiles">
+      ${tile('data-action="weakOpen"', 'Schwachstellen', weak ? weak.title : 'Gerade keine')}
+      ${tile('data-action="playReview"', 'Wiederholung', due ? `${due} fällig` : 'Nichts fällig')}
+      ${tile('data-go="karte"', 'Level-Karte', `${m.levelsDone} von ${m.levelsTotal}`)}
+      ${tile('data-action="freeGrammar"', 'Grammatik', 'Gemischt, endlos')}
+      ${tile('data-action="readStart"', 'Lesen', nextRead() ? `${R.READ_MINUTES} Minuten` : 'Alles gelesen')}
+      ${tile('data-go="synonyme"', 'Synonyme', `${Q.learned(state.progress.syn).length} gelernt`)}
+      ${tile('data-go="esel"', 'Eselsbrücken', `${E.doneCount(state.progress.esel)} von ${ESEL.length}`)}
+      ${tile('data-go="wissen"', 'Erklärungen', 'Zum Nachlesen')}
+    </div>
+    <button class="card cardbtn" data-go="fortschritt">
+      <h2 style="margin:0">Dein Fortschritt</h2>
+      <span class="small mute">Sprechen, Lesen, Karten und Rang</span>
       <span class="chev" aria-hidden="true">›</span>
     </button>`}
-    <button class="card cardbtn" data-action="skala">
-      <h2 style="margin:0">Dein Lesetempo</h2>
-      <span class="small mute">Skala und Verlauf: wo du stehst, was gut ist</span>
-      <span class="chev" aria-hidden="true">›</span>
-    </button>
-    ${c ? '' : `<button class="card cardbtn" data-action="freeGrammar">
-      <h2 style="margin:0">Grammatik-Training</h2>
-      <span class="small mute">Nur Aufgaben, ohne Runde, so lange du willst</span>
-      <span class="chev" aria-hidden="true">›</span>
-    </button>`}
-    <button class="card cardbtn" data-go="synonyme">
-      <h2 style="margin:0">Synonym-Trainer</h2>
-      <span class="small mute">${synLine()}</span>
-      <span class="chev" aria-hidden="true">›</span>
-    </button>
-    <button class="card cardbtn" data-go="esel">
-      <h2 style="margin:0">Eselsbrücken-Trainer</h2>
-      <span class="small mute">${eselLine()}</span>
-      <span class="chev" aria-hidden="true">›</span>
-    </button>
-    <button class="card cardbtn" data-go="wissen">
-      <h2 style="margin:0">Erklärungen</h2>
-      <span class="small mute">Fälle, Artikel, Satzbau, Rechtschreibung</span>
-      <span class="chev" aria-hidden="true">›</span>
-    </button>
-    <p class="small mute" style="text-align:center">${all.days} Tage geübt · ${all.rounds} ${all.rounds === 1 ? 'Runde' : 'Runden'} · ${Math.round(all.seconds / 60)} Minuten</p>
 
     ${standalone ? '' : `
       <div class="card">
         <h2>Tipp: als App speichern</h2>
         <p class="small mute">Teilen-Symbol, dann "Zum Home-Bildschirm". Nur dort bleibt dein Fortschritt sicher gespeichert und die Spracherkennung funktioniert. Safari und App haben getrennte Speicher.</p>
       </div>`}`;
+}
+
+/* ---------- weak spots ---------- */
+
+const weakSpots = () => D.weakSpots(state.progress.mistakes, state.cards);
+
+function schwach() {
+  const list = weakSpots().slice(0, 6);
+  return `
+    <div class="bar"><button class="icon-btn" data-go="${weakFrom}">‹ Zurück</button><span></span></div>
+    <h1>Deine Schwachstellen</h1>
+    <p class="mute">${list.length ? 'Aus deinen echten Fehlern. Sitzt ein Satz in der Wiederholung, verschwindet er hier.' : 'Gerade keine offenen Fehler. Mach ein neues Level, dann siehst du hier, was noch wackelt.'}</p>
+    ${list.map((w, i) => `
+      <button class="card cardbtn" data-weak="${w.key}" style="margin:10px 0">
+        ${i === 0 ? '<span class="tag">zuerst üben</span>' : ''}
+        <h2 style="margin:4px 0 0">${w.title}</h2>
+        <span class="small mute">${w.world} · ${w.n} ${w.n === 1 ? 'Satz wackelt' : 'Sätze wackeln'}</span>
+        <span class="chev" aria-hidden="true">›</span>
+      </button>`).join('')}
+    ${list.some(w => w.key === 'w2-6') ? '' : '<button class="btn ghost" data-weak="w2-6">Training: Wo oder wohin?</button>'}`;
+}
+
+/* ---------- progress ---------- */
+
+function fortschritt() {
+  const st = C.deckStats(state.cards, today()), all = S.totals(state);
+  return `
+    <div class="bar"><button class="icon-btn" data-go="home">‹ Start</button><span></span></div>
+    <h1>Dein Fortschritt</h1>
+    ${statusCard()}
+    ${speakCurves() || '<div class="card"><h2>Sprechen</h2><p class="small mute">Noch keine Aufnahme. Nach der ersten siehst du hier deine Füllwörter, Pausen und dein Tempo.</p><button class="btn" data-action="talkStart">Erste Aufnahme</button></div>'}
+    <button class="card cardbtn" data-action="skala">
+      <h2 style="margin:0">Lesetempo</h2>
+      <span class="small mute">Skala und Verlauf, leise und laut</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
+    <button class="card cardbtn" data-action="weakOpenP">
+      <h2 style="margin:0">Schwachstellen</h2>
+      <span class="small mute">${weakSpots().slice(0, 3).map(w => w.title).join(', ') || 'Gerade keine'}</span>
+      <span class="chev" aria-hidden="true">›</span>
+    </button>
+    <div class="card"><h2>Karten-Kasten</h2>${boxes(st)}
+      <p class="small mute">${st.total} Karten, ${st.due} heute fällig. Je weiter rechts, desto fester sitzt es.</p></div>
+    <p class="small mute" style="text-align:center">${all.days} ${all.days === 1 ? 'Tag' : 'Tage'} geübt · ${Math.round(all.seconds / 60)} Minuten</p>`;
+}
+
+const boxes = st => `<div class="boxes">${st.byBox.map((n, i) => `<div><b>${n}</b><span class="small mute">${['1 Tag', '3 Tage', '7 Tage', '14 Tage', '30 Tage'][i]}</span></div>`).join('')}</div>`;
+
+// One measure per chart. Old recordings have no pause seconds, so the second chart counts long pauses.
+function speakCurves() {
+  const runs = state.progress.speak?.runs;
+  const one = (titel, einheit, weniger, value) => lineChart(titel, { einheit, weniger, pts: P.speakCurve(runs, today(), value) });
+  const out = one('Füllwörter', 'pro Minute', true, r => r.transcript ? r.fpm : null)
+    + one('Lange Pausen', 'pro Minute, über 1,5 Sekunden', true, r => r.longPauses / (r.seconds / 60))
+    + one('Sprechzeit', 'Prozent der Aufnahme', false, r => r.speakShare)
+    + one('Tempo', 'Wörter pro Minute', null, r => r.wpm || null);
+  return out ? `<div class="card"><h2>Sprechen</h2><p class="small mute">Schnitt pro Tag. Tipp auf die Kurve für einzelne Tage.</p>${out}</div>` : '';
 }
 
 function statusCard() {
@@ -245,18 +292,6 @@ function statusCard() {
     </div>`;
 }
 
-function mapCard() {
-  const n = G.nextStep(state.progress);
-  const m = G.mapStats(state.progress);
-  return `
-    <button class="card cardbtn" data-go="karte">
-      <span class="mute small">Level-Karte · ${m.levelsDone} von ${m.levelsTotal} Leveln · ${m.bossesDone} von 6 Bossen</span>
-      <h2 style="margin-top:4px">${n ? `Als Nächstes: ${n.title}` : 'Alles geschafft!'}</h2>
-      <span class="small mute">${n ? n.world : ''}</span>
-      <span class="chev" aria-hidden="true">›</span>
-    </button>`;
-}
-
 function karte() {
   const p = state.progress;
   const next = G.nextStep(p);
@@ -271,7 +306,6 @@ function karte() {
       <section class="card world ${open ? '' : 'locked'}">
         <div class="whead"><span class="wnum">${wi + 1}</span>
           <div><h2>${w.name}</h2>${w.focus ? '<span class="tag">deine Schwachstelle</span>' : ''}</div></div>
-        ${open && !D.hasContent(wi) ? '<p class="small mute">Übungen für diese Welt kommen in Task 10.</p>' : ''}
         ${open ? `<ol class="nodes">
           ${w.levels.map((t, li) => {
             const st = G.levelState(p, wi, li);
@@ -303,7 +337,7 @@ function zeit() {
       <ul class="legend">
         ${r.blocks.map(b => `<li><span class="dot" style="background:var(--b-${b.id})"></span>${b.title}<span class="min">${b.minutes} Min</span></li>`).join('')}
       </ul>
-      ${noCards ? '<p class="small mute">Heute sind keine Karten fällig, die Zeit geht in Grammatik.</p>' : ''}
+      ${noCards ? '<p class="small mute">Heute sind keine Karten fällig, die Zeit geht in Grammatik.</p>' : C.dueCount(state.cards, today()) > T.NEW_LIMIT ? `<p class="small mute">${C.dueCount(state.cards, today())} Karten warten. Darum bekommt die Wiederholung heute mehr Zeit und Neues macht Pause.</p>` : ''}
     </div>
     <button class="btn" data-action="start">Los geht's</button>`;
 }
@@ -325,7 +359,7 @@ function runde() {
       </svg>
       <div class="t"><span id="clock">${mmss(b.minutes * 60)}</span><small id="clockLabel">übrig</small></div>
     </div>
-    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : b.id === 'autoscroll' ? scrollCard() : b.id === 'synonyme' ? synCard() : `<div class="placeholder">Die Übung dazu kommt in Task ${b.task}. Bis dahin läuft hier nur der Timer.</div>`}
+    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : b.id === 'autoscroll' ? scrollCard() : b.id === 'synonyme' ? synCard() : ''}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
       <button class="btn" id="doneBtn" data-action="done">Fertig</button>
@@ -392,8 +426,6 @@ function einstellungen() {
         <button class="btn" data-action="syncSave">Speichern und testen</button>`}
     </div>
 
-    ${pushCard()}
-
     <div class="card">
       <h2>Speicher</h2>
       <p class="small">Dauerhafter Speicher: ${persisted === null ? 'unbekannt' : persisted ? 'ja' : 'nein'}</p>
@@ -423,7 +455,7 @@ function blankHtml(s, opt, cls) {
 
 function grammarCard() {
   const n = G.nextStep(state.progress);
-  if (!n || !D.hasContent(n.wi)) return '<div class="placeholder">Für diese Welt kommen die Übungen in Task 10. Bis dahin läuft hier nur der Timer.</div>';
+  if (!n) return '<div class="placeholder">Alle Level geschafft! Nutz die Zeit für deine Schwachstellen.</div><button class="btn lemon-btn" data-action="weakTop">Schwachstelle üben</button>';
   return `
     <div class="card">
       <span class="mute small">${n.type === 'boss' ? 'Boss-Kampf' : 'Dein Level'} · ${n.world}</span>
@@ -440,24 +472,32 @@ function reviewCard() {
     <div class="card">
       <span class="mute small">Wiederholung</span>
       <h2>${st.due} ${st.due === 1 ? 'Karte' : 'Karten'} fällig</h2>
-      <button class="btn lemon-btn" data-action="playReview">Wiederholung starten</button>
+      <button class="btn lemon-btn" data-action="playReview">${st.due > C.REVIEW_MAX ? `Nächste ${C.REVIEW_MAX} Karten` : 'Wiederholung starten'}</button>
       <p class="small mute">Sätze, die du falsch hattest. Richtig = Karte kommt erst in ein paar Tagen wieder.</p>
     </div>`;
 }
 
 // Drills that start from the home screen, not from the level map.
-const HOME_KINDS = ['test', 'review', 'frei', 'syn', 'synfrei', 'esel', 'eselfrei'];
+const HOME_KINDS = ['test', 'review', 'frei', 'schwach', 'syn', 'synfrei', 'esel', 'eselfrei'];
 const isSyn = kind => kind === 'syn' || kind === 'synfrei';
 const isEsel = kind => kind === 'esel' || kind === 'eselfrei';
 
 function startDrill(kind, wi, li, fromRound) {
+  const open = D.loadDrill();
+  if (D.sameDrill(open, kind, wi, li)) { resumeDrill(open, fromRound); return; }
   const items = kind === 'test' ? D.placementItems() : kind === 'review' ? C.reviewItems(state.cards, today())
     : kind === 'frei' ? D.freeItems(state.progress.mistakes)
+    : kind === 'schwach' ? D.weakItems(wi, state.progress.mistakes)
     : kind === 'syn' ? Q.testItems(Q.packById(wi)) : kind === 'synfrei' ? Q.practiceItems(state.progress.syn)
     : kind === 'esel' ? E.testItems(E.packById(wi)) : kind === 'eselfrei' ? E.practiceItems(state.progress.esel)
     : kind === 'boss' ? D.bossItems(wi) : D.levelItems(wi, li);
   if (!items.length) { toast('Gerade nichts zu üben.'); return; }
-  const info = kind === 'esel'
+  const weakTitle = kind === 'schwach' && (() => { const [w, l] = wi.split('-'); return G.WORLDS.find(x => x.id === w).levels[l - 1]; })();
+  const info = kind === 'schwach'
+    ? { title: weakTitle, world: 'Schwachstelle',
+        rule: wi === 'w2-6' ? 'Jeder Ort kommt zweimal: einmal als Ziel, einmal als Standort. Frag dich jedes Mal zuerst: <b>Wohin</b> oder <b>wo</b>?' : `${items.length} Sätze nur zu diesem Thema. Was du früher falsch hattest, kommt zuerst dran.`,
+        tip: wi === 'w2-6' ? 'Wohin? Akkusativ: in das Büro. Wo? Dativ: in dem Büro. Im Alltag sagst du dafür "ins" und "im".' : D.levelInfo(G.WORLDS.findIndex(x => x.id === wi.split('-')[0]), wi.split('-')[1] - 1).tip }
+    : kind === 'esel'
     ? { title: `Test: ${E.packById(wi).titel}`, world: 'Eselsbrücken',
         rule: `${items.length} Aufgaben. Erst fragt die App jede Eselsbrücke ab, dann benutzt du sie in einem Beispiel. Bestanden ab 80 %.`,
         tip: 'Sag dir die Eselsbrücke bei jeder Aufgabe kurz im Kopf vor. Danach kommt sie automatisch in deine Wiederholung.' }
@@ -486,9 +526,20 @@ function startDrill(kind, wi, li, fromRound) {
     : kind === 'boss'
       ? { title: `Boss: ${G.WORLDS[wi].name}`, world: G.WORLDS[wi].name,
           rule: `${D.BOSS_SIZE} gemischte Aufgaben aus allen Leveln dieser Welt. Bestanden ab 80 %. Dann öffnet sich die nächste Welt.`,
-          tip: 'Die Sprech-Aufgabe zum Boss kommt mit der Sprech-Challenge (Task 6).' }
+          tip: 'Nach dem Boss kannst du noch 60 Sekunden frei sprechen und die Grammatik dieser Welt gleich benutzen.' }
       : D.levelInfo(wi, li);
   drill = { kind, wi, li, info, fromRound, view: 'rule', run: D.newRun(items, { retry: kind !== 'test' }), prep: null, ans: null, result: null };
+  show('ueben');
+}
+
+function resumeDrill(open, fromRound) {
+  const { savedAt, ...d } = open;
+  drill = { ...d, fromRound, view: 'q', prep: null, ans: null, result: null };
+  if (D.isOver(drill.run)) {
+    if (drill.kind !== 'frei') { screen = 'ueben'; finishDrill(); return; }
+    drill.run = D.extendRun(drill.run, D.freeItems(state.progress.mistakes));
+  }
+  prepItem();
   show('ueben');
 }
 
@@ -510,6 +561,7 @@ function settle(correct) {
   // Keep the answered item: after answer() the run already points at the next one.
   drill.ans = { correct, item: D.currentItem(drill.run) };
   drill.run = D.answer(drill.run, correct);
+  D.saveDrill(drill);
   render();
   if (correct) autoNext = setTimeout(nextItem, 1300);
 }
@@ -526,6 +578,8 @@ function nextItem() {
 }
 
 function finishDrill() {
+  D.clearDrill();
+  flushPractice();
   const date = today();
   const sc = D.score(drill.run);
   let progress = state.progress, newlyPassed = false, placement = null;
@@ -538,7 +592,7 @@ function finishDrill() {
     progress = { ...progress, esel: r.esel }; cards = r.cards; newlyPassed = r.newlyPassed;
   } else if (drill.kind === 'synfrei' || drill.kind === 'eselfrei') {
     // Practice only: the review cards keep their own rhythm.
-  } else if (drill.kind === 'frei') {
+  } else if (drill.kind === 'frei' || drill.kind === 'schwach') {
     progress = D.recordMistakes(progress, drill.run);
   } else if (drill.kind === 'review') {
     drill.run.items.forEach((it, i) => { cards = C.grade(cards, it.id, !!drill.run.first[i], date); });
@@ -556,7 +610,13 @@ function finishDrill() {
       cards = C.addKeepers(cards, rightIds, date);
     }
   }
-  cards = C.syncFromMistakes(cards, progress.mistakes, date);
+  const wrongIds = D.mistakes(drill.run).map(it => it.id);
+  if (['frei', 'schwach', 'level', 'boss'].includes(drill.kind)) cards = C.relapse(cards, wrongIds, date);
+  // New mistakes come back tomorrow. Due today they would reopen a review that was just finished.
+  cards = C.syncFromMistakes(cards, progress.mistakes, C.addDays(date, 1));
+  const step = { review: 'review', schwach: 'schwach', level: 'level', boss: 'level' }[drill.kind];
+  // A level that was not passed is still open, so the day plan keeps it.
+  if (step && (step !== 'level' || sc.passed)) progress = T.markDay(progress, date, step, step === 'review' ? drill.run.items.length : 1);
   const xpBefore = G.totalXp(state);
   commit({ ...state, progress, cards });
   drill.result = { ...sc, newlyPassed, placement, xp: G.totalXp(state) - xpBefore, wrong: D.mistakes(drill.run) };
@@ -567,7 +627,7 @@ function finishDrill() {
 }
 
 function leaveDrill() {
-  const back = drill.fromRound && state.current ? 'runde' : isSyn(drill.kind) ? 'synonyme' : isEsel(drill.kind) ? 'esel' : HOME_KINDS.includes(drill.kind) ? 'home' : 'karte';
+  const back = drill.fromRound && state.current ? 'runde' : isSyn(drill.kind) ? 'synonyme' : isEsel(drill.kind) ? 'esel' : drill.fromHome || HOME_KINDS.includes(drill.kind) ? 'home' : 'karte';
   drill = null;
   show(back);
 }
@@ -579,15 +639,14 @@ function solution(it) {
 
 function ueben() {
   const d = drill;
-  const backLabel = d.fromRound && state.current ? '‹ Runde' : isSyn(d.kind) ? '‹ Synonyme' : isEsel(d.kind) ? '‹ Eselsbrücken' : HOME_KINDS.includes(d.kind) ? '‹ Start' : '‹ Karte';
+  const backLabel = d.fromRound && state.current ? '‹ Runde' : isSyn(d.kind) ? '‹ Synonyme' : isEsel(d.kind) ? '‹ Eselsbrücken' : d.fromHome || HOME_KINDS.includes(d.kind) ? '‹ Start' : '‹ Karte';
   if (d.view === 'rule') return `
     <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${d.info.world}</span></div>
     <h1>${d.info.title}</h1>
     <div class="card"><p>${d.info.rule}</p></div>
     <div class="card tipcard"><span class="small"><b>${d.kind === 'level' ? 'Eselsbrücke' : 'Gut zu wissen'}</b></span><p>${d.info.tip}</p></div>
     ${d.kind === 'level' && topicFor(d.wi, d.li) ? `<button class="linkbtn" data-topic="${topicFor(d.wi, d.li)}">Ausführlich erklärt: ${TOPICS.find(t => t.id === topicFor(d.wi, d.li)).title} ›</button>` : ''}
-    <button class="btn" data-action="drillGo">Los geht's (${d.run.items.length} Aufgaben)</button>
-    ${d.fromRound ? '' : '<p class="small mute" style="text-align:center">Außerhalb einer Runde gibt es Level-XP, aber keine Minuten für die Streak.</p>'}`;
+    <button class="btn" data-action="drillGo">Los geht's (${d.run.items.length} Aufgaben)</button>`;
 
   if (d.view === 'result') return resultView();
 
@@ -647,14 +706,14 @@ function resultView() {
       <ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul>
       <p class="small mute">Diese Sätze kommen später in deine Wiederholung.</p>
     </div>` : '';
-  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : isSyn(d.kind) ? 'Zu den Synonymen' : isEsel(d.kind) ? 'Zu den Eselsbrücken' : HOME_KINDS.includes(d.kind) ? 'Zum Start' : 'Zur Karte'}</button>`;
+  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : isSyn(d.kind) ? 'Zu den Synonymen' : isEsel(d.kind) ? 'Zu den Eselsbrücken' : d.fromHome || HOME_KINDS.includes(d.kind) ? 'Zum Start' : 'Zur Karte'}</button>`;
 
-  if (d.kind === 'frei') return `
+  if (d.kind === 'frei' || d.kind === 'schwach') return `
     <div class="bar"><span></span></div>
-    <h1>Training beendet.</h1>
+    <h1>${d.kind === 'frei' ? 'Training beendet.' : r.share >= D.PASS ? 'Das wird fester!' : 'Gut geübt.'}</h1>
     <p class="mute">${r.right} von ${r.total} beim ersten Versuch richtig${r.total ? ` (${Math.round(100 * r.share)} %)` : ''}.</p>
     ${wrongList}
-    <button class="btn ghost" data-action="drillAgain">Weiter trainieren</button>
+    <button class="btn ghost" data-action="drillAgain">${d.kind === 'frei' ? 'Weiter trainieren' : 'Nochmal 12 Sätze'}</button>
     ${back}`;
 
   if (isSyn(d.kind)) {
@@ -694,8 +753,9 @@ function resultView() {
     <p class="mute">${r.right} von ${r.total} beim ersten Versuch gewusst.</p>
     <div class="card">
       <h2>Dein Karten-Kasten</h2>
-      <div class="boxes">${st.byBox.map((n, i) => `<div><b>${n}</b><span class="small mute">${['morgen', '3 Tage', '7 Tage', '14 Tage', '30 Tage'][i]}</span></div>`).join('')}</div>
-      <p class="small mute">Je weiter rechts, desto fester sitzt es. Noch heute fällig: ${st.due}.</p>
+      ${boxes(st)}
+      <p class="small mute">Je weiter rechts, desto fester sitzt es.${st.due ? ` Es warten noch ${st.due}. Der Rest darf morgen kommen.` : ' Für heute ist alles wiederholt.'}</p>
+      ${st.due ? `<button class="btn ghost" data-action="drillAgain">Weiter: ${Math.min(st.due, C.REVIEW_MAX)} Karten</button>` : ''}
     </div>
     ${r.wrong.length ? `<div class="card"><h2>Morgen nochmal</h2><ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul></div>` : ''}
     ${back}`;
@@ -731,12 +791,6 @@ function resultView() {
 
 /* ---------- synonym trainer ---------- */
 
-function synLine() {
-  const syn = state.progress.syn, n = Q.learned(syn).length, p = Q.nextPack(syn);
-  const count = n ? ` · ${n} gelernt` : '';
-  return Q.doneToday(syn, today()) ? `Heute geschafft${count}` : p ? `10 neue Wörter: ${p.titel}${count}` : `Alle ${n} Wörter gelernt`;
-}
-
 // Today's step; used on the trainer page and inside a round.
 function synCard() {
   const syn = state.progress.syn, p = Q.nextPack(syn), done = Q.doneToday(syn, today()), n = Q.learned(syn).length;
@@ -745,6 +799,15 @@ function synCard() {
     <div class="card">
       <h2>${p ? 'Paket für heute geschafft!' : 'Alle Wörter gelernt!'}</h2>
       <p class="small mute">${p ? `Morgen kommt: ${p.titel}.` : 'Sag Claude Bescheid, dann kommt die nächste Ladung.'}</p>
+      ${practice}
+    </div>`;
+  const due = C.dueCount(state.cards, today());
+  if (due > T.NEW_LIMIT) return `
+    <div class="card">
+      <h2>Erst wiederholen: ${due} Karten warten</h2>
+      <p class="small mute">Neue Wörter bleiben besser, wenn der Stapel klein ist.</p>
+      <button class="btn lemon-btn" data-action="playReview">Wiederholung starten</button>
+      <button class="linkbtn" data-action="flashStart">Trotzdem neue Wörter: ${p.titel} ›</button>
       ${practice}
     </div>`;
   return `
@@ -801,11 +864,6 @@ function startEsel(id) {
 }
 
 /* ---------- Eselsbrücken trainer ---------- */
-
-function eselLine() {
-  const n = E.doneCount(state.progress.esel), p = E.nextPack(state.progress.esel);
-  return p ? `Als Nächstes: ${p.titel}${n ? ` · ${n} von ${ESEL.length} geschafft` : ''}` : `Alle ${ESEL.length} Pakete geschafft`;
-}
 
 function esel() {
   const st = state.progress.esel, p = E.nextPack(st), n = E.doneCount(st);
@@ -917,7 +975,7 @@ function lesen() {
     <div class="card tipcard"><b class="small">So geht's</b>
       <ul class="bridges">${tips[l.mode]}
         ${sc ? '' : `<li><b>Danach kommen ${l.qs.length} Fragen.</b> Gezählt wird Tempo mal Trefferquote. Überfliegen bringt also nichts.</li>
-        <li><b>Zum Schluss</b> fasst du den Text in der Sprech-Challenge mündlich zusammen.</li>`}
+        <li><b>Zum Schluss</b> fasst du den Text in 1 Minute mündlich zusammen. Merk dir beim Lesen drei Punkte.</li>`}
       </ul></div>
     <button class="btn" data-action="${{ leise: 'readGo', laut: 'loudGo', scroll: 'scrollStart' }[l.mode]}">${{ leise: 'Start', laut: 'Laut vorlesen starten', scroll: 'Auto-Scroll starten' }[l.mode]}</button>`;
   }
@@ -972,8 +1030,8 @@ function lesen() {
     <div class="card"><b class="small">Quellen</b>
       <ul class="small">${t.quellen.map(q => `<li><a href="${q.url}" target="_blank" rel="noopener">${q.name}</a></li>`).join('')}</ul></div>
     ${l.fromRound && state.current
-      ? '<button class="btn lemon-btn" data-action="readToTalk">Weiter: mündlich zusammenfassen</button>'
-      : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt mündlich zusammenfassen</button><button class="btn ghost" data-action="readQuit">Zum Start</button>'}`;
+      ? '<button class="btn lemon-btn" data-action="readToTalk">Weiter: 1 Minute zusammenfassen</button>'
+      : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt in 1 Minute zusammenfassen</button><button class="btn ghost" data-action="readQuit">Zum Start</button>'}`;
 }
 
 function loudResultView(l) {
@@ -1061,7 +1119,7 @@ function scaleCard(art, wpm = scaleValue(art)) {
 
 function skala() {
   return `
-    <div class="bar"><button class="icon-btn" data-go="${state.current ? 'runde' : 'home'}">‹ Zurück</button><span></span></div>
+    <div class="bar"><button class="icon-btn" data-go="${state.current ? 'runde' : 'fortschritt'}">‹ Zurück</button><span></span></div>
     <h1>Dein Lesetempo</h1>
     <p class="mute">Schnitt deiner letzten 7 Tage.</p>
     ${scaleCard('leise')}
@@ -1082,36 +1140,44 @@ function skala() {
 }
 
 // 7-day average as a line. One measure per chart, so silent and aloud are never mixed up.
+// One measure as a line. weniger: true = less is better, false = more is better, null = neither.
+const cap = x => x[0].toUpperCase() + x.slice(1);
+function lineChart(titel, { einheit, note = '', weniger = false, pts }) {
+  if (!pts.length) return '';
+  const de = v => String(v).replace('.', ',');
+  const last = pts[pts.length - 1];
+  if (pts.length < 2) return `<div class="curve"><b>${titel}: ${de(last.wert)}</b><p class="small mute">${note || `${cap(einheit)}.`} Die Kurve beginnt mit dem zweiten Tag.</p></div>`;
+  const W = 320, H = 130, L = 34, RT = 44, TOP = 12, B = 22;
+  const day = d => Date.parse(d) / 86400000;
+  const vals = pts.map(p => p.wert), top = Math.max(...vals);
+  // Small numbers (fillers per minute) need a fine scale that starts at zero, reading speeds a coarse one.
+  const small = top <= 20;
+  const lo = small ? 0 : Math.max(0, Math.floor((Math.min(...vals) - 10) / 20) * 20);
+  const hi = small ? Math.max(2, Math.ceil(top / 2) * 2) : Math.ceil((top + 10) / 20) * 20;
+  const x = p => L + (day(p.date) - day(pts[0].date)) / (day(last.date) - day(pts[0].date)) * (W - L - RT);
+  const y = v => TOP + (hi - v) / (hi - lo) * (H - TOP - B);
+  const dm = d => `${+d.slice(8)}.${+d.slice(5, 7)}.`;
+  const diff = +(last.wert - pts[0].wert).toFixed(1);
+  const good = weniger === null || !diff ? '' : (diff < 0) === weniger ? ' <b class="ok">Besser ✓</b>' : '';
+  return `<div class="curve"><b>${titel}</b>
+    <p class="small mute" aria-live="polite">${note || `${cap(einheit)}.`} ${diff === 0 ? 'Gleich wie' : `${de(Math.abs(diff))} ${diff > 0 ? 'mehr' : 'weniger'} als`} am ${dm(pts[0].date)}${good}</p>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titel}: ${pts.map(p => `${dm(p.date)} ${de(p.wert)}`).join(', ')}">
+      ${[lo, (lo + hi) / 2, hi].map(v => `<line x1="${L}" x2="${W - RT}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+      <polyline points="${pts.map(p => `${x(p).toFixed(1)},${y(p.wert).toFixed(1)}`).join(' ')}"/>
+      <circle class="dotp" cx="${x(last)}" cy="${y(last.wert)}" r="5"/>
+      <text class="val" x="${x(last) + 9}" y="${y(last.wert) + 5}">${de(last.wert)}</text>
+      <text x="${L}" y="${H - 4}">${dm(pts[0].date)}</text><text x="${W - RT}" y="${H - 4}" text-anchor="end">${dm(last.date)}</text>
+      ${pts.map((p, i) => {
+        const a = i ? (x(pts[i - 1]) + x(p)) / 2 : 0, b = i < pts.length - 1 ? (x(p) + x(pts[i + 1])) / 2 : W;
+        return `<rect x="${a}" y="0" width="${b - a}" height="${H}" fill="transparent" data-pt="${dm(p.date)}: ${de(p.wert)} ${einheit}"/>`;
+      }).join('')}
+    </svg></div>`;
+}
+
 function curveCard() {
-  const rd = readingState();
-  const one = (titel, note, pts) => {
-    if (!pts.length) return '';
-    const last = pts[pts.length - 1];
-    if (pts.length < 2) return `<div class="curve"><b>${titel}: ${last.wert}</b><p class="small mute">${note} Die Kurve beginnt mit dem zweiten Tag.</p></div>`;
-    const W = 320, H = 130, L = 34, RT = 40, T = 12, B = 22;
-    const day = d => Date.parse(d) / 86400000;
-    const vals = pts.map(p => p.wert);
-    const lo = Math.max(0, Math.floor((Math.min(...vals) - 10) / 20) * 20), hi = Math.ceil((Math.max(...vals) + 10) / 20) * 20;
-    const x = p => L + (day(p.date) - day(pts[0].date)) / (day(last.date) - day(pts[0].date)) * (W - L - RT);
-    const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
-    const dm = d => `${+d.slice(8)}.${+d.slice(5, 7)}.`;
-    const diff = last.wert - pts[0].wert;
-    return `<div class="curve"><b>${titel}</b>
-      <p class="small mute" aria-live="polite">${note} ${diff === 0 ? 'Gleich wie' : `${Math.abs(diff)} ${diff > 0 ? 'mehr' : 'weniger'} als`} am ${dm(pts[0].date)}</p>
-      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${titel}: ${pts.map(p => `${dm(p.date)} ${p.wert}`).join(', ')}">
-        ${[lo, (lo + hi) / 2, hi].map(v => `<line x1="${L}" x2="${W - RT}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
-        <polyline points="${pts.map(p => `${x(p).toFixed(1)},${y(p.wert).toFixed(1)}`).join(' ')}"/>
-        <circle class="dotp" cx="${x(last)}" cy="${y(last.wert)}" r="5"/>
-        <text class="val" x="${x(last) + 9}" y="${y(last.wert) + 5}">${last.wert}</text>
-        <text x="${L}" y="${H - 4}">${dm(pts[0].date)}</text><text x="${W - RT}" y="${H - 4}" text-anchor="end">${dm(last.date)}</text>
-        ${pts.map((p, i) => {
-          const a = i ? (x(pts[i - 1]) + x(p)) / 2 : 0, b = i < pts.length - 1 ? (x(p) + x(pts[i + 1])) / 2 : W;
-          return `<rect x="${a}" y="0" width="${b - a}" height="${H}" fill="transparent" data-pt="${dm(p.date)}: ${p.wert} Wörter pro Minute"/>`;
-        }).join('')}
-      </svg></div>`;
-  };
-  const leise = one('Leise', 'Tempo mal Trefferquote.', R.curve(rd.runs, today()));
-  const laut = one('Laut', 'Richtig gelesene Wörter pro Minute.', R.curve(rd.laut || [], today(), 'cwpm'));
+  const rd = readingState(), einheit = 'Wörter pro Minute';
+  const leise = lineChart('Leise', { einheit, note: 'Tempo mal Trefferquote.', pts: R.curve(rd.runs, today()) });
+  const laut = lineChart('Laut', { einheit, note: 'Richtig gelesene Wörter pro Minute.', pts: R.curve(rd.laut || [], today(), 'cwpm') });
   return leise || laut ? `<div class="card"><h2>Dein Verlauf</h2><p class="small mute">Schnitt der letzten 7 Tage, Wörter pro Minute. Tipp auf die Kurve für einzelne Tage.</p>${leise}${laut}</div>` : '';
 }
 
@@ -1161,7 +1227,7 @@ function startScroll() {
   const text = scrollText(), b = state.current?.blocks[state.current.index];
   // Started from the reading check: go back there, so a measured reading can follow.
   const toCheck = screen === 'lesen' || (screen === 'tempo' && scroller?.toCheck);
-  const left = b?.id === 'autoscroll' ? b.minutes * 60 - (Date.now() - state.current.blockStartedAt) / 1000 : 180;
+  const left = b?.id === 'autoscroll' ? b.minutes * 60 - (b.seconds || 0) - (Date.now() - state.current.blockStartedAt) / 1000 : 180;
   stopScroll();
   scroller = { text, toCheck, wpm: A.scrollTempo(readingState().laut, R.tempo(readingState().runs)), total: countWords(R.sections(text)),
                seconds: Math.max(60, left), used: 0, pos: 0, wait: 3, paused: false, phase: 'lauf', raf: 0, last: 0 };
@@ -1204,6 +1270,7 @@ function finishRead() {
   const res = l.words < 100 ? { ...R.result(0, 0, right, l.qs.length), words: l.words } : R.result(l.words, l.seconds, right, l.qs.length);
   const run = { id: l.text.id, thema: l.text.thema, date: today(), teile: l.k, ...res };
   commit({ ...state, progress: { ...state.progress, reading: R.recordRead(state.progress.reading, run) } });
+  if (!res.skim) commit({ ...state, progress: T.markDay(state.progress, today(), 'lesen') });
   l.result = res; l.phase = 'result';
   render(); window.scrollTo(0, 0);
   autoSync();
@@ -1221,8 +1288,8 @@ const sitName = sit => SITUATIONS[sit] || 'Zusammenfassung';
 function todayTalkTopic() {
   const read = R.readToday(state.progress.reading, [...LANG, ...TEXTE], today());
   return read
-    ? { id: `sum-${read.id}`, sit: 'lesen', text: `Fasse den Text "${read.titel}" mit eigenen Worten zusammen.`,
-        tip: 'Worum geht es? Die zwei wichtigsten Punkte. Zum Schluss: Was denkst du darüber?' }
+    ? { id: `sum-${read.id}`, sit: 'lesen', begriffe: read.begriffe, text: `Fasse den Text "${read.titel}" in 1 Minute zusammen.`,
+        tip: 'Worum geht es? Was sind die zwei wichtigsten Punkte? Was denkst du darüber?' }
     : speakTopic(dayIndex(today()));
 }
 
@@ -1236,13 +1303,16 @@ function talkCard() {
     </div>`;
 }
 
+// One recording. A summary has two of them (talk.tries keeps the results).
+const freshTake = () => ({ phase: 'intro', ahm: 0, heard: false, text: '', frames: [], srError: null, audioUrl: null, result: null });
+
 function startTalk(fromRound, bossTopic = null, length = null) {
   const sp = state.progress.speak || P.emptySpeak();
+  const topic = bossTopic || todayTalkTopic();
   talk = {
-    fromRound, boss: !!bossTopic, skip: 0,
-    topic: bossTopic || todayTalkTopic(),
-    length: length || sp.unlocked || P.LENGTHS[0],
-    phase: 'intro', ahm: 0, text: '', frames: [], srError: null, audioUrl: null, result: null,
+    fromRound, boss: !!bossTopic, skip: 0, topic,
+    length: topic.begriffe ? P.SUM_LENGTH : length || sp.unlocked || P.LENGTHS[0],
+    tries: [], ...freshTake(),
   };
   show('sprechen');
 }
@@ -1346,20 +1416,73 @@ function stopAudio(discard) {
 }
 
 function finishTalk() {
+  flushPractice();
   const sum = P.summarize({ seconds: talk.seconds, frames: talk.frames, text: talk.text, ahm: talk.ahm });
-  const run = { ...sum, date: today(), length: talk.length, topic: talk.topic.id || 'boss', sr: talk.srError || (sum.transcript ? 'ok' : 'leer') };
+  const used = talk.topic.begriffe ? P.termsUsed(talk.text, talk.topic.begriffe) : null;
+  const run = { ...sum, ...(used ? { terms: used.length, versuch: talk.tries.length + 1 } : {}), heard: talk.heard, date: today(), length: talk.length, topic: talk.topic.id || 'boss', sr: talk.srError || (sum.transcript ? 'ok' : 'leer') };
   const r = P.recordRun(state.progress.speak, run);
   commit({ ...state, progress: { ...state.progress, speak: r.speak } });
-  talk.result = { ...run, newBest: r.newBest, unlockedNow: r.unlockedNow };
+  // A recording that was cut off right away does not tick the step for today.
+  if (run.seconds >= 20) commit({ ...state, progress: T.markDay(state.progress, today(), 'sprechen') });
+  talk.result = { ...run, used, newBest: r.newBest, unlockedNow: r.unlockedNow };
+  talk.tries.push(talk.result);
   talk.phase = 'result';
   render(); window.scrollTo(0, 0);
   autoSync();
+}
+
+const dez = v => String(v).replace('.', ',');
+// Zero without listening back is no result, so it is shown as unknown.
+const ahmText = r => r.heard || r.ahm ? r.ahm : '?';
+
+// Result of a summary: numbers of this try, after the second try the comparison with the first.
+function summaryResult(t, r, back) {
+  const second = t.tries.length === 2, [a, b] = t.tries;
+  const rows = second ? P.compareRuns(a, b) : [];
+  const better = rows.filter(x => x.better > 0).length;
+  const fill = Object.entries(r.fillers).map(([w, n]) => `${w} ${n}×`).join(', ');
+  return `
+    <div class="bar">${back}<span class="tag">Versuch ${t.tries.length} von 2</span></div>
+    <h1>${!second ? 'Erster Versuch geschafft.' : better ? `In ${better} ${better === 1 ? 'Punkt' : 'Punkten'} besser!` : 'Beide Versuche geschafft.'}</h1>
+    ${second ? `<div class="card"><h2>Vergleich</h2><table class="gtable"><thead><tr><th></th><th>1.</th><th>2.</th><th></th></tr></thead><tbody>
+      ${rows.map(x => `<tr><td>${x.label}</td><td>${dez(x.a)}${x.unit}</td><td><b>${dez(x.b)}${x.unit}</b></td><td>${x.better > 0 ? '<span class="ok">besser</span>' : x.better < 0 ? '<span class="mute">schwächer</span>' : '<span class="mute">gleich</span>'}</td></tr>`).join('')}</tbody></table></div>` : `
+    <div class="card"><div class="statgrid">
+      <div><b>${r.spoken} s</b><span>gesprochen von ${r.seconds} s</span></div>
+      <div><b>${r.pauses}</b><span>Pausen, zusammen ${dez(r.pauseSec)} s</span></div>
+      <div><b>${dez(r.longestPause)} s</b><span>längste Pause</span></div>
+      <div><b>${r.transcript ? r.fillerTotal - r.ahm : '?'}</b><span>Füllwörter</span></div>
+      <div><b>${ahmText(r)}</b><span>ähm (getippt)</span></div>
+      <div><b>${r.wpm || '?'}</b><span>Wörter pro Minute</span></div>
+    </div></div>
+    <div class="card tipcard"><b class="small">Beim zweiten Versuch</b><p>${P.nextFocus(r)}</p></div>
+    <button class="btn lemon-btn" data-action="talkAgain">Zweiter Versuch</button>`}
+    ${r.transcript ? `<div class="card">
+      <b class="small">Füllwörter</b><p>${fill || 'Keine erkannt.'}</p>
+      ${r.fillers.also || r.fillers.genau ? '<p class="small mute">"Also" und "genau" zählen immer mit, auch wenn sie mal richtig passen.</p>' : ''}
+      <b class="small">Begriffe aus dem Text: ${r.used.length} von ${t.topic.begriffe.length}</b>
+      <div class="terms">${t.topic.begriffe.map(x => `<span class="term ${r.used.includes(x.wort) ? 'on' : ''}">${r.used.includes(x.wort) ? '✓ ' : ''}${x.wort}</span>`).join('')}</div>
+      <details><summary class="linkbtn">Mitschrift ansehen</summary><p class="small">${t.text.replace(/</g, '&lt;')}</p></details></div>`
+    : `<div class="card"><p class="small mute">Keine Mitschrift (${r.sr}). Füllwörter und Begriffe fehlen deshalb, die Pausen sind trotzdem gemessen.</p></div>`}
+    ${second ? `<button class="btn" data-action="talkQuit">${t.fromRound && state.current ? 'Zurück zur Runde' : 'Fertig'}</button><button class="btn ghost" data-action="talkAgain">Noch zwei Versuche</button>`
+      : `<button class="btn ghost" data-action="talkQuit">${t.fromRound && state.current ? 'Zurück zur Runde' : 'Für heute reicht es'}</button>`}`;
 }
 
 function sprechen() {
   const t = talk;
   const back = `<button class="icon-btn" data-action="talkQuit">${t.fromRound && state.current ? '‹ Runde' : '‹ Start'}</button>`;
   const sp = state.progress.speak || P.emptySpeak();
+
+  const sum = !!t.topic.begriffe, versuch = t.tries.length + (t.phase === 'result' ? 0 : 1);
+  if (t.phase === 'intro' && sum) return `
+    <div class="bar">${back}<span class="tag">Versuch ${versuch} von 2</span></div>
+    <h1>${versuch === 1 ? 'Fass den Text zusammen' : 'Und jetzt nochmal'}</h1>
+    <div class="card"><h2>${t.topic.text}</h2>
+      ${versuch === 1 ? `<ul class="bridges"><li>Worum geht es?</li><li>Was sind die zwei wichtigsten Punkte?</li><li>Was denkst du darüber?</li></ul>` : ''}</div>
+    ${versuch === 2 ? `<div class="card tipcard"><b class="small">Darauf achtest du jetzt</b><p>${P.nextFocus(t.tries[0])}</p></div>` : ''}
+    <div class="card"><b class="small">Bau zwei oder drei davon ein</b>
+      <div class="terms">${t.topic.begriffe.map(b => `<span class="term ${t.tries[0]?.used.includes(b.wort) ? 'on' : ''}">${t.tries[0]?.used.includes(b.wort) ? '✓ ' : ''}${b.wort}</span>`).join('')}</div></div>
+    <button class="btn" data-action="talkRec">${versuch === 1 ? 'Aufnahme starten, 1 Minute' : 'Zweiten Versuch starten'}</button>
+    ${versuch === 1 ? '<button class="linkbtn" data-action="talkOther">Lieber ein freies Thema ›</button>' : ''}`;
 
   if (t.phase === 'intro') return `
     <div class="bar">${back}<span class="mute small">${t.boss ? 'Boss: Sprech-Teil' : sitName(t.topic.sit)}</span></div>
@@ -1390,7 +1513,7 @@ function sprechen() {
     <button class="btn dark" data-action="talkStop">Fertig</button>`;
 
   if (t.phase === 'listen') return `
-    <div class="bar">${back}<span class="tag">Schritt 2: Anhören</span></div>
+    <div class="bar">${back}<span class="tag">${sum ? `Versuch ${versuch}: ` : ''}Anhören</span></div>
     <h1>Hör dich an</h1>
     <p class="mute">Tipp bei jedem "äh" oder "ähm" auf den großen Knopf. Das trainiert dein Ohr.</p>
     <audio controls playsinline src="${t.audioUrl}" style="width:100%;margin:12px 0"></audio>
@@ -1401,6 +1524,7 @@ function sprechen() {
     </div>`;
 
   const r = t.result;
+  if (sum) return summaryResult(t, r, back);
   const fill = Object.entries(r.fillers).map(([w, n]) => `${w} ${n}×`).join(', ');
   const best = sp.best[r.length];
   return `
@@ -1411,12 +1535,12 @@ function sprechen() {
     ${r.newBest ? '<div class="card deep"><b class="lemon">Neuer Bestwert!</b></div>' : ''}
     <div class="card">
       <div class="statgrid">
-        <div><b>${r.fpm}</b><span>Füllwörter pro Minute</span></div>
-        <div><b>${r.ahm}</b><span>ähm (getippt)</span></div>
-        <div><b>${r.pauses}</b><span>Pausen über 0,7 s</span></div>
-        <div><b>${r.longPauses}</b><span>Pausen über 1,5 s</span></div>
+        <div><b>${dez(r.fpm)}</b><span>Füllwörter pro Minute</span></div>
+        <div><b>${ahmText(r)}</b><span>ähm (getippt)</span></div>
+        <div><b>${r.pauses}</b><span>Pausen, zusammen ${dez(r.pauseSec)} s</span></div>
+        <div><b>${dez(r.longestPause)} s</b><span>längste Pause</span></div>
         <div><b>${r.wpm || '?'}</b><span>Wörter pro Minute</span></div>
-        <div><b>${r.speakShare} %</b><span>Sprechanteil</span></div>
+        <div><b>${r.spoken} s</b><span>wirklich gesprochen</span></div>
       </div>
       ${fill ? `<p class="small">Füllwörter erkannt: <b>${fill}</b></p>` : r.transcript ? '<p class="small">Keine Wort-Füllwörter erkannt.</p>' : ''}
       ${best ? `<p class="small mute">Bestwert bei ${r.length} s: ${best.fpm} pro Minute.</p>` : ''}
@@ -1433,7 +1557,9 @@ function sprechen() {
 function itemTopic(it) {
   if (!it.id) return null;
   if (it.id.startsWith('esel-')) return E.topicOf(it.id);
-  const [wid, lv] = it.id.split('-');
+  const key = D.levelOf(it.id);
+  if (!key) return null;
+  const [wid, lv] = key.split('-');
   return LEVEL_TOPIC[wid] ? LEVEL_TOPIC[wid][+lv - 1] : null;
 }
 
@@ -1482,7 +1608,7 @@ function startTicker() {
     const c = state.current; if (!c) return;
     const b = c.blocks[c.index];
     const total = b.minutes * 60;
-    const elapsed = (Date.now() - c.blockStartedAt) / 1000;
+    const elapsed = (b.seconds || 0) + (Date.now() - c.blockStartedAt) / 1000;
     const left = total - elapsed;
     const clock = document.getElementById('clock'); if (!clock) return;
     const ring = document.getElementById('ring');
@@ -1517,8 +1643,6 @@ function nextOrEnd() {
 
 function levelTap(ref) {
   const [wi, li] = ref.split(':');
-  const w = G.WORLDS[+wi];
-  if (!D.hasContent(+wi)) { toast(`Übungen für ${w.name} kommen in Task 10.`); return; }
   if (li === 'boss') {
     if (G.bossState(state.progress, +wi) === 'locked') { toast('Erst alle Level dieser Welt schaffen.'); return; }
     startDrill('boss', +wi, null, false);
@@ -1529,16 +1653,27 @@ function levelTap(ref) {
 }
 
 const actions = {
+  drillResume() { const open = D.loadDrill(); if (open) resumeDrill(open, false); else render(); },
+  weakTop() { const w = weakSpots()[0]; if (w) startDrill('schwach', w.key, null, !!state.current); else toast('Gerade keine offenen Fehler.'); },
+  weakOpen() { weakFrom = 'home'; show('schwach'); },
+  weakOpenP() { weakFrom = 'fortschritt'; show('schwach'); },
+  playNextHome() { const n = G.nextStep(state.progress); if (n) { startDrill(n.type, n.wi, n.li ?? null, false); drill.fromHome = true; } },
   placement() { startDrill('test', null, null, false); },
   talkStart() { startTalk(!!state.current); },
   bossTalk() { const wid = G.WORLDS[drill.wi].id; startTalk(drill.fromRound && !!state.current, BOSS_THEMEN[wid], 60); },
-  talkOther() { talk.skip++; talk.topic = speakTopic(dayIndex(today()), talk.skip); render(); },
+  talkOther() { talk.skip++; talk.topic = speakTopic(dayIndex(today()), talk.skip); talk.length = state.progress.speak?.unlocked || P.LENGTHS[0]; render(); },
   talkRec() { startAudio(talk, { screen: 'sprechen', onStart: () => { talk.phase = 'rec'; }, onReady: () => { talk.phase = 'listen'; render(); } }); },
   talkStop() { stopAudio(false); },
   ahm(n = 1) { talk.ahm = Math.max(0, talk.ahm + n); const el = document.getElementById('ahmCount'); if (el) el.textContent = talk.ahm; },
   ahmUndo() { actions.ahm(-1); },
   talkDone() { finishTalk(); },
-  talkAgain() { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); },
+  talkAgain() {
+    if (!talk.topic.begriffe) { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); return; }
+    // After the second try a new pair starts.
+    if (talk.audioUrl) URL.revokeObjectURL(talk.audioUrl);
+    Object.assign(talk, freshTake(), talk.tries.length >= 2 ? { tries: [] } : {});
+    render(); window.scrollTo(0, 0);
+  },
   readStart() { startRead(!!state.current); },
   readGo() { if (!lese.words) { lese.phase = 'fragen'; render(); window.scrollTo(0, 0); return; } lese.phase = 'read'; lese.startedAt = Date.now(); keepAwake(true); render(); window.scrollTo(0, 0); },
   loudGo() { keepAwake(true); const o = lese.laut; Object.assign(o, { frames: [], text: '', srError: null, result: null }); startAudio(o, { screen: 'lesen', onStart: () => { lese.phase = 'laut'; }, onReady: finishLoud }); },
@@ -1616,7 +1751,7 @@ const actions = {
   freeGrammar() { startDrill('frei', null, null, false); },
   drillQuit() {
     if (drill.kind === 'frei' && drill.view === 'q') return actions.freiStop();
-    if (drill.view === 'q' && !confirm('Aufhören? Dieser Durchgang wird nicht gewertet.')) return;
+    if (drill.view === 'q' && drill.run.pos > 0) toast('Gespeichert. Du kannst später hier weitermachen.');
     leaveDrill();
   },
   start() {
@@ -1658,7 +1793,7 @@ const actions = {
   import() { document.getElementById('importIn').click(); },
   reset() {
     if (!confirm('Wirklich alles löschen? Das kann nicht rückgängig gemacht werden.')) return;
-    commit(S.emptyState());
+    commit(S.emptyState()); D.clearDrill();
     toast('Alles gelöscht');
     show('home');
     autoSync();
@@ -1675,30 +1810,11 @@ const actions = {
     autoSync(true);
   },
   syncNow() { autoSync(true); },
-  async pushOn() {
-    try {
-      // Must be the first await: iOS only asks inside the tap.
-      const perm = await Notification.requestPermission();
-      if (perm !== 'granted') { toast('Mitteilungen wurden nicht erlaubt.'); render(); return; }
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription()
-        || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64uBytes(VAPID_PUBLIC) });
-      const r = await sendPush(sub);
-      if (!r.ok) { toast(r.error); return; }
-      sync = { ...sync, pushAt: Date.now() }; Y.saveSync(sync);
-      render(); toast('Erinnerungen sind an');
-    } catch (err) { toast('Mitteilungen gingen nicht: ' + err.message); }
-  },
-  async pushTest() {
-    const reg = await navigator.serviceWorker.ready;
-    await reg.showNotification('Zeit für Deutsch', { body: 'So sieht deine Erinnerung aus.', icon: 'icons/icon-192.png', data: { url: './' } });
-  },
-
   async syncPull() {
     try {
       const next = await Y.pull(sync.token);
       if (!confirm(`Stand von GitHub mit ${next.history.length} Runden laden? Dein Stand auf diesem iPhone wird ersetzt.`)) return;
-      state = next; S.save(state);
+      state = next; S.save(state); D.clearDrill();
       sync = { ...sync, dirty: false }; Y.saveSync(sync);
       toast('Stand geladen');
       show('home');
@@ -1713,10 +1829,11 @@ const actions = {
 
 $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-len],[data-ans],[data-mode]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-len],[data-ans],[data-mode],[data-weak]');
   if (!el) return;
   if (el.dataset.go) show(el.dataset.go);
   else if (el.dataset.level) levelTap(el.dataset.level);
+  else if (el.dataset.weak) startDrill('schwach', el.dataset.weak, null, false);
   else if (el.dataset.esel) startEsel(el.dataset.esel);
   else if (el.dataset.topic) { if (screen !== 'thema') topicBack = screen; topicId = el.dataset.topic; show('thema'); }
   else if (el.dataset.pick) pickOption(+el.dataset.pick);
@@ -1729,27 +1846,17 @@ $app.addEventListener('click', e => {
   else actions[el.dataset.action]?.();
 });
 
+// 'play' does not bubble, so it is caught on the way down.
+$app.addEventListener('play', () => { if (talk && screen === 'sprechen') talk.heard = true; }, true);
 $app.addEventListener('input', e => { if (e.target.id === 'synSearch') filterSyn(e.target.value); });
 
 $app.addEventListener('change', async e => {
-  if (e.target.dataset.zeit) {
-    const v = e.target.value === '' ? null : Number(e.target.value);
-    sync = { ...sync, pushZeiten: { ...pushZeiten(), [e.target.dataset.zeit]: v } }; Y.saveSync(sync);
-    try {
-      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-      if (!sub) { toast('Bitte zuerst Mitteilungen neu verbinden.'); return; }
-      const r = await sendPush(sub);
-      const z = pushZeiten();
-      toast(r.ok ? `Gespeichert: morgens ${z.morgen === null ? 'aus' : z.morgen + ' Uhr'}, abends ${z.abend === null ? 'aus' : z.abend + ' Uhr'}` : r.error);
-    } catch (err) { toast(err.message); }
-    return;
-  }
   if (e.target.id !== 'importIn') return;
   const f = e.target.files[0]; if (!f) return;
   try {
     const next = S.parseBackup(await f.text());
     if (!confirm(`Backup mit ${next.history.length} Runden laden? Dein aktueller Stand wird ersetzt.`)) return;
-    commit(next);
+    commit(next); D.clearDrill();
     toast('Backup geladen');
     show('home');
     autoSync();
@@ -1760,22 +1867,19 @@ $app.addEventListener('change', async e => {
 /* ---------- startup ---------- */
 // A round left open from an earlier day is closed so it counts for that day.
 if (state.current && state.current.date !== today()) commit(S.endRound(state));
-// Mistakes made before Task 5 (or on another device) become cards.
+// Mistakes from another device or an old backup become cards.
 { const cards = C.syncFromMistakes(state.cards, state.progress.mistakes, today()); if (cards !== state.cards) commit({ ...state, cards }); }
 
 render();
 autoSync(); // catch up on rounds that could not be sent last time
 window.addEventListener('online', () => autoSync());
 
-// iOS can renew a push subscription. If the address changed, send the new one, otherwise the
-// reminder job would write to a dead address.
+// The daily reminder was removed on 16.12.2026. Give the old push address back, nothing is sent any more.
 (async () => {
-  if (!sync.pushAt || !sync.token || !pushReady() || Notification.permission !== 'granted') return;
-  try {
-    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-    if (!sub) { sync = { ...sync, pushAt: null }; Y.saveSync(sync); return; }
-    if (sub.endpoint !== sync.pushEndpoint) await sendPush(sub);
-  } catch (_) {}
+  if (!sync.pushAt) return;
+  try { await (await (await navigator.serviceWorker.ready).pushManager?.getSubscription())?.unsubscribe(); } catch (_) {}
+  const { pushAt, pushEndpoint, pushZeiten, ...rest } = sync;
+  sync = rest; Y.saveSync(sync);
 })();
 
 (async () => {
@@ -1793,6 +1897,10 @@ if ('serviceWorker' in navigator) {
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    flushPractice();
+    if (state.current) { const on = screen !== 'home'; state = on ? S.pauseBlock(state) : state; S.save(state); }
+  } else if (state.current) state = { ...state, current: { ...state.current, blockStartedAt: Date.now() } };
   // Time in another app or with the screen locked is not reading time.
   if (screen === 'lesen' && lese?.phase === 'read') {
     if (document.visibilityState === 'hidden') lese.awayAt = Date.now();
