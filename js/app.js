@@ -10,6 +10,7 @@ import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
 import { ic } from './icons.js';
 import { axis, turns, dropAt } from './swipe.js';
+import { walk, previous } from './trail.js';
 import * as T from './practice.js';
 import * as R from './reading.js';
 import * as A from './aloud.js';
@@ -30,7 +31,6 @@ let persisted = null; // answer of navigator.storage.persist(), shown in setting
 let sync = Y.loadSync();
 let syncing = false;
 let topicId = null;    // open explanation topic
-let topicBack = 'wissen';
 let lese = null;       // the reading check in progress
 let scroller = null;   // the teleprompter in progress
 let flash = null;      // the synonym flashcards in progress
@@ -41,7 +41,18 @@ let justOpened = false; // a level was passed: the map shows the next one openin
 let autoNext = null;   // timer that moves on after a right answer
 
 const TABS = [['home', 'home', 'Heute'], ['alle', 'target', 'Üben'], ['sprechen', 'mic', 'Sprechen'], ['fortschritt', 'chart', 'Stand']];
-const ROOT = { home: ['‹ Start', 'Zum Start'], alle: ['‹ Üben', 'Zurück zu Üben'], fortschritt: ['‹ Stand', 'Zurück zum Stand'] };
+const ROOT = { home: 1, alle: 1, fortschritt: 1 };
+// How the way back is called: on the button at the top, and on the button at the end of a screen.
+const NAMES = {
+  home: ['Start', 'Zum Start'], alle: ['Üben', 'Zurück zu Üben'], fortschritt: ['Stand', 'Zurück zum Stand'], runde: ['Runde', 'Zurück zur Runde'],
+  schwach: ['Schwachstellen', 'Zu den Schwachstellen'], karte: ['Karte', 'Zur Karte'], synonyme: ['Synonyme', 'Zu den Synonymen'], esel: ['Eselsbrücken', 'Zu den Eselsbrücken'],
+  wissen: ['Erklärungen', 'Zu den Erklärungen'], thema: ['Erklärung', 'Zur Erklärung'], ueben: ['Übung', 'Zurück zur Übung'], skala: ['Lesetempo', 'Zum Lesetempo'],
+  lesen: ['Lesen', 'Zurück zum Lesen'], karten: ['Lernkarten', 'Zu den Lernkarten'], sprechen: ['Sprechen', 'Zurück zum Sprechen'],
+};
+let trail = [];         // the screens you came through (trail.js)
+const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, schwach: 1, karte: 1, synonyme: 1, esel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
+const prev = () => previous(trail, alive, state.current ? 'runde' : root);
+const backBtn = (action = 'back') => `<button class="icon-btn" data-action="${action}">‹ ${NAMES[prev()][0]}</button>`;
 // Only where nothing is running: inside an exercise the bar would be a way to lose the place by accident.
 const NAV_SCREENS = ['home', 'alle', 'fortschritt', 'schwach', 'karte', 'synonyme', 'esel', 'wissen', 'skala'];
 
@@ -137,8 +148,9 @@ function show(name) {
   flushPractice();
   scrollAt[screen] = window.scrollY;
   if (name !== screen) { stopAudio(true); stopScroll(); }
-  way = slid ? '' : byTab || name === screen ? 'fade' : goingBack || ROOT[name] ? 'zurueck' : 'vor';
+  way = slid ? '' : byTab || name === screen ? 'fade' : goingBack || ROOT[name] || trail.includes(name) ? 'zurueck' : 'vor';
   if (ROOT[name]) root = name;
+  trail = walk(trail, screen, name, byTab);
   screen = name;
   clearInterval(tick);
   clearTimeout(autoNext);
@@ -172,6 +184,7 @@ function render() {
   painted = key; way = 'fade';
   document.body.classList.toggle('ruhig', screen === 'tempo' || (screen === 'lesen' && ['read', 'laut'].includes(lese?.phase)));
   renderNav();
+  document.body.classList.toggle('haltbar', !!swipeTargets().prev?.back);
   afterRender();
   if (screen === 'runde') startTicker();
 }
@@ -319,7 +332,7 @@ const weakSpots = () => D.weakSpots(state.progress.mistakes, state.cards);
 function schwach() {
   const list = weakSpots().slice(0, 6);
   return `
-    <div class="bar"><button class="icon-btn" data-go="${root}">${ROOT[root][0]}</button><span></span></div>
+    <div class="bar">${backBtn()}<span></span></div>
     <h1>Deine Schwachstellen</h1>
     <p class="mute">${list.length ? 'Aus deinen echten Fehlern. Sitzt ein Satz in der Wiederholung, verschwindet er hier.' : 'Gerade keine offenen Fehler. Mach ein neues Level, dann siehst du hier, was noch wackelt.'}</p>
     ${list.map((w, i) => `
@@ -395,7 +408,7 @@ function karte() {
   const p = state.progress;
   const next = G.nextStep(p);
   return `
-    <div class="bar"><button class="icon-btn" data-go="${root}">${ROOT[root][0]}</button><span class="mute small">${G.mapStats(p).levelsDone} / ${G.mapStats(p).levelsTotal}</span></div>
+    <div class="bar">${backBtn()}<span class="mute small">${G.mapStats(p).levelsDone} / ${G.mapStats(p).levelsTotal}</span></div>
     <h1>Level-Karte</h1>
     <p class="mute">6 Welten. Am Ende jeder Welt wartet ein Boss, ab 80 % bestanden.</p>
     ${G.WORLDS.map((w, wi) => {
@@ -425,7 +438,7 @@ function zeit() {
   const r = roundPreview(pickedMinutes);
   const noCards = C.dueCount(state.cards, today()) === 0;
   return `
-    <div class="bar"><button class="icon-btn" data-go="home">‹ Zurück</button><span></span></div>
+    <div class="bar">${backBtn()}<span></span></div>
     <h1>Wie viel Zeit hast du heute?</h1>
     <div class="times" role="group" aria-label="Minuten wählen">
       ${TIME_OPTIONS.map(m => `<button class="time" data-min="${m}" aria-pressed="${m === pickedMinutes}">${m}<small>Min</small></button>`).join('')}
@@ -499,7 +512,7 @@ function ende() {
 
 function einstellungen() {
   return `
-    <div class="bar"><button class="icon-btn" data-go="home">‹ Zurück</button><span></span></div>
+    <div class="bar">${backBtn()}<span></span></div>
     <h1>Einstellungen</h1>
 
     <div class="card">
@@ -584,7 +597,6 @@ function reviewCard() {
 }
 
 // Drills that start from the home screen, not from the level map.
-const HOME_KINDS = ['test', 'review', 'frei', 'schwach', 'syn', 'synfrei', 'esel', 'eselfrei'];
 const isSyn = kind => kind === 'syn' || kind === 'synfrei';
 const isEsel = kind => kind === 'esel' || kind === 'eselfrei';
 
@@ -741,7 +753,8 @@ function finishDrill() {
 }
 
 function leaveDrill() {
-  const back = drill.fromRound && state.current ? 'runde' : isSyn(drill.kind) ? 'synonyme' : isEsel(drill.kind) ? 'esel' : drill.fromHome || HOME_KINDS.includes(drill.kind) ? root : 'karte';
+  // Asked before the exercise is gone, its own screen is not in the trail.
+  const back = prev();
   drill = null;
   show(back);
 }
@@ -753,9 +766,8 @@ function solution(it) {
 
 function ueben() {
   const d = drill;
-  const backLabel = d.fromRound && state.current ? '‹ Runde' : isSyn(d.kind) ? '‹ Synonyme' : isEsel(d.kind) ? '‹ Eselsbrücken' : d.fromHome || HOME_KINDS.includes(d.kind) ? ROOT[root][0] : '‹ Karte';
   if (d.view === 'rule') return `
-    <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button><span class="mute small">${d.info.world}</span></div>
+    <div class="bar">${backBtn('drillQuit')}<span class="mute small">${d.info.world}</span></div>
     <h1>${d.info.title}</h1>
     <div class="card"><p>${d.info.rule}</p></div>
     <div class="card tipcard"><span class="small"><b>${d.kind === 'level' ? 'Eselsbrücke' : 'Gut zu wissen'}</b></span><p>${d.info.tip}</p></div>
@@ -803,7 +815,7 @@ function ueben() {
     </div>
     <button class="btn ${a.correct ? 'ghost' : ''}" data-action="next">Weiter</button></div>`;
   return `<div class="qpage">
-    <div class="bar"><button class="icon-btn" data-action="drillQuit">${backLabel}</button>${d.kind === 'frei' ? `<span class="mute small">${D.score(run).right} richtig · <button class="linkbtn" data-action="freiStop">Beenden</button></span>` : `<span class="mute small">${pos} / ${run.queue.length}</span>`}</div>
+    <div class="bar">${backBtn('drillQuit')}${d.kind === 'frei' ? `<span class="mute small">${D.score(run).right} richtig · <button class="linkbtn" data-action="freiStop">Beenden</button></span>` : `<span class="mute small">${pos} / ${run.queue.length}</span>`}</div>
     ${d.kind === 'frei' ? '' : qbar(run.pos / run.queue.length)}
     <p class="mute small" style="margin-top:10px">${again ? 'Nochmal, diesmal sitzt es' : d.info.title}</p>
     ${body}
@@ -820,7 +832,7 @@ function resultView() {
       <ul class="fixlist">${r.wrong.map(it => `<li>${solution(it)}<br><span class="small mute">${it.e}</span></li>`).join('')}</ul>
       <p class="small mute">Diese Sätze kommen später in deine Wiederholung.</p>
     </div>` : '';
-  const back = `<button class="btn ghost" data-action="drillQuit">${d.fromRound && state.current ? 'Zurück zur Runde' : isSyn(d.kind) ? 'Zu den Synonymen' : isEsel(d.kind) ? 'Zu den Eselsbrücken' : d.fromHome || HOME_KINDS.includes(d.kind) ? ROOT[root][1] : 'Zur Karte'}</button>`;
+  const back = `<button class="btn ghost" data-action="drillQuit">${NAMES[prev()][1]}</button>`;
 
   if (d.kind === 'frei' || d.kind === 'schwach') return `
     <div class="bar"><span></span></div>
@@ -937,7 +949,7 @@ function synCard() {
 function synonyme() {
   const known = new Set(Q.learned(state.progress.syn).map(x => x.id));
   return `
-    <div class="bar"><button class="icon-btn" data-go="${state.current ? 'runde' : root}">${state.current ? '‹ Runde' : ROOT[root][0]}</button><span class="mute small">${known.size} von ${SYN.length * 10} gelernt</span></div>
+    <div class="bar">${backBtn()}<span class="mute small">${known.size} von ${SYN.length * 10} gelernt</span></div>
     <h1>Synonym-Trainer</h1>
     <p class="mute">Jeden Tag 10 bessere Wörter. Erst Karten, dann der Test.</p>
     ${synCard()}
@@ -983,7 +995,7 @@ function startEsel(id) {
 function esel() {
   const st = state.progress.esel, p = E.nextPack(st), n = E.doneCount(st);
   return `
-    <div class="bar"><button class="icon-btn" data-go="${root}">${ROOT[root][0]}</button><span class="mute small">${n} von ${ESEL.length} geschafft</span></div>
+    <div class="bar">${backBtn()}<span class="mute small">${n} von ${ESEL.length} geschafft</span></div>
     <h1>Eselsbrücken</h1>
     <p class="mute">Erst Karten zum Merken, dann Aufgaben. So bleibt die Regel im Kopf.</p>
     ${p ? `<div class="card"><span class="mute small">Als Nächstes · ${p.bruecken.length} Eselsbrücken</span><h2>${p.titel}</h2><button class="btn lemon-btn" data-esel="${p.id}">Karten lernen</button></div>` : ''}
@@ -995,7 +1007,7 @@ function esel() {
 function karten() {
   const f = flash, x = f.queue[0];
   const isE = f.kind === 'esel';
-  const back = `<button class="icon-btn" data-action="flashQuit">${f.fromRound && state.current ? '‹ Runde' : isE ? '‹ Eselsbrücken' : '‹ Synonyme'}</button>`;
+  const back = backBtn('flashQuit');
   if (!x) return `
     <div class="bar">${back}<span></span></div>
     <h1>Alle ${f.total} gesehen!</h1>
@@ -1066,7 +1078,7 @@ function setReadMode(mode) {
 
 function lesen() {
   const l = lese, t = l.text;
-  const back = `<button class="icon-btn" data-action="readQuit">${l.fromRound && state.current ? '‹ Runde' : ROOT[root][0]}</button>`;
+  const back = backBtn('readQuit');
   const measured = readingState().runs.some(r => R.isReal(r, 'wpm'));
 
   if (l.phase === 'intro') {
@@ -1146,7 +1158,7 @@ function lesen() {
       <ul class="links">${t.quellen.map(q => `<li><a href="${q.url}" target="_blank" rel="noopener">${q.name}</a></li>`).join('')}</ul></div>
     ${l.fromRound && state.current
       ? '<button class="btn lemon-btn" data-action="readToTalk">Weiter: 1 Minute zusammenfassen</button>'
-      : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt in 1 Minute zusammenfassen</button><button class="btn ghost" data-action="readQuit">' + ROOT[root][1] + '</button>'}`;
+      : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt in 1 Minute zusammenfassen</button><button class="btn ghost" data-action="readQuit">' + NAMES[prev()][1] + '</button>'}`;
 }
 
 function loudResultView(l) {
@@ -1234,7 +1246,7 @@ function scaleCard(art, wpm = scaleValue(art)) {
 
 function skala() {
   return `
-    <div class="bar"><button class="icon-btn" data-go="${state.current ? 'runde' : 'fortschritt'}">‹ Zurück</button><span></span></div>
+    <div class="bar">${backBtn()}<span></span></div>
     <h1>Dein Lesetempo</h1>
     <p class="mute">Schnitt deiner letzten 7 Tage.</p>
     ${scaleCard('leise')}
@@ -1585,7 +1597,7 @@ function summaryResult(t, r, back) {
 
 function sprechen() {
   const t = talk;
-  const back = `<button class="icon-btn" data-action="talkQuit">${t.fromRound && state.current ? '‹ Runde' : ROOT[root][0]}</button>`;
+  const back = backBtn('talkQuit');
   const sp = state.progress.speak || P.emptySpeak();
 
   const sum = !!t.topic.begriffe, versuch = t.tries.length + (t.phase === 'result' ? 0 : 1);
@@ -1665,7 +1677,7 @@ function sprechen() {
       : `<div class="card"><p class="small mute">Keine Mitschrift (${r.sr}). Wörter und Wort-Füllwörter fehlen deshalb. Pausen und ähm sind trotzdem gemessen. Läuft die App über das Home-Bildschirm-Symbol?</p></div>`}
     <p class="small mute">Pausen sind gut, solange sie bewusst sind. Viele Pausen über 1,5 s heißen meist: Satz nicht zu Ende gedacht.</p>
     <button class="btn ghost" data-action="talkAgain">Nochmal</button>
-    <button class="btn" data-action="talkQuit">${t.fromRound && state.current ? 'Zurück zur Runde' : ROOT[root][1]}</button>`;
+    <button class="btn" data-action="talkQuit">${NAMES[prev()][1]}</button>`;
 }
 /* ---------- explanations ---------- */
 
@@ -1689,7 +1701,7 @@ const SPELLING = { id: 'rs', name: 'Rechtschreibung und saubere Sprache' };
 function wissen() {
   const groups = [...G.WORLDS, SPELLING].filter(w => TOPICS.some(t => t.world === w.id));
   return `
-    <div class="bar"><button class="icon-btn" data-go="${root}">${ROOT[root][0]}</button><span></span></div>
+    <div class="bar">${backBtn()}<span></span></div>
     <h1>Erklärungen</h1>
     <p class="mute">Wie Deutsch funktioniert, einfach erklärt. Mit Eselsbrücken, die du dir merken kannst.</p>
     <button class="btn lemon-btn" data-go="esel">Eselsbrücken üben</button>
@@ -1701,19 +1713,18 @@ function wissen() {
 
 function thema() {
   const t = TOPICS.find(x => x.id === topicId);
-  const backLabel = { ueben: '‹ Übung', wissen: '‹ Erklärungen' }[topicBack] || '‹ Zurück';
   return `
-    <div class="bar"><button class="icon-btn" data-action="topicBack">${backLabel}</button><span class="mute small">${[...G.WORLDS, SPELLING].find(w => w.id === t.world).name}</span></div>
+    <div class="bar">${backBtn()}<span class="mute small">${[...G.WORLDS, SPELLING].find(w => w.id === t.world).name}</span></div>
     <h1>${t.title}</h1>
     <div class="card explain">${t.what}</div>
     <div class="card tipcard"><b class="small">Eselsbrücken</b>
       <ul class="bridges">${t.bridges.map(b => `<li>${b}</li>`).join('')}</ul>
-      ${topicBack === 'ueben' ? '' : E.packsFor(t.id).map((p, i) => `<button class="btn ${i ? 'ghost' : ''}" data-esel="${p.id}">Üben: ${p.titel}</button>`).join('')}</div>
+      ${prev() === 'ueben' ? '' : E.packsFor(t.id).map((p, i) => `<button class="btn ${i ? 'ghost' : ''}" data-esel="${p.id}">Üben: ${p.titel}</button>`).join('')}</div>
     <div class="card"><b class="small">Beispiele</b>
       <ul class="bridges">${t.examples.map(x => `<li>${x}</li>`).join('')}</ul></div>
     ${t.traps ? `<div class="card"><b class="small">Achtung, Falle</b><p>${t.traps}</p></div>` : ''}
     ${t.src ? `<p class="small mute">Quellen: ${t.src.map(s => `<a href="${s.url}" target="_blank" rel="noopener">${s.name}</a>`).join(' · ')}</p>` : ''}
-    <button class="btn ghost" data-action="topicBack">${backLabel.replace('‹ ', 'Zurück: ')}</button>`;
+    <button class="btn ghost" data-action="back">${NAMES[prev()][1]}</button>`;
 }
 
 /* ---------- running block timer ---------- */
@@ -1770,7 +1781,7 @@ const actions = {
   drillResume() { const open = D.loadDrill(); if (open) resumeDrill(open, false); else render(); },
   weakTop() { const w = weakSpots()[0]; if (w) startDrill('schwach', w.key, null, !!state.current); else toast('Gerade keine offenen Fehler.'); },
   weakOpen() { show('schwach'); },
-  playNextHome() { const n = G.nextStep(state.progress); if (n) { startDrill(n.type, n.wi, n.li ?? null, false); drill.fromHome = true; } },
+  playNextHome() { const n = G.nextStep(state.progress); if (n) { startDrill(n.type, n.wi, n.li ?? null, false); } },
   placement() { startDrill('test', null, null, false); },
   talkStart() { startTalk(!!state.current); },
   bossTalk() { const wid = G.WORLDS[drill.wi].id; startTalk(drill.fromRound && !!state.current, BOSS_THEMEN[wid], 60); },
@@ -1801,7 +1812,7 @@ const actions = {
   },
   flashKnow() { flash.queue.shift(); flash.known++; render(); },
   flashAgain() { flash.queue.push(flash.queue.shift()); render(); },
-  flashQuit() { const back = flash.fromRound && state.current ? 'runde' : flash.kind === 'esel' ? 'esel' : 'synonyme'; flash = null; show(back); },
+  flashQuit() { const back = prev(); flash = null; show(back); },
   synTest() { const p = Q.nextPack(state.progress.syn); if (p) startDrill('syn', p.id, null, !!state.current); },
   eselTest() { startDrill('esel', flash.pack, null, false); },
   eselPractice() { startDrill('eselfrei', null, null, false); },
@@ -1828,15 +1839,15 @@ const actions = {
   readTalkNow() { lese = null; startTalk(false); },
   readQuit() {
     if (['read', 'laut', 'lautErg'].includes(lese?.phase) && !confirm('Lesen abbrechen? Der Text kommt später wieder.')) return;
-    const back = lese?.fromRound && state.current ? 'runde' : root;
+    const back = prev();
     lese = null; show(back);
   },
   talkQuit() {
     if (talk.phase === 'rec' && !confirm('Aufnahme abbrechen?')) return;
-    const back = talk.fromRound && state.current ? 'runde' : root;
+    const back = prev();
     show(back); talk = null;
   },
-  topicBack() { show(topicBack === 'ueben' && !drill ? 'home' : topicBack); },
+  back() { show(prev()); },
   playReview() { startDrill('review', null, null, !!state.current); },
   playNext() {
     const n = G.nextStep(state.progress);
@@ -1949,7 +1960,7 @@ $app.addEventListener('click', e => {
   else if (el.dataset.level) levelTap(el.dataset.level);
   else if (el.dataset.weak) startDrill('schwach', el.dataset.weak, null, false);
   else if (el.dataset.esel) startEsel(el.dataset.esel);
-  else if (el.dataset.topic) { if (screen !== 'thema') topicBack = screen; topicId = el.dataset.topic; show('thema'); }
+  else if (el.dataset.topic) { topicId = el.dataset.topic; show('thema'); }
   else if (el.dataset.pick) pickOption(+el.dataset.pick);
   else if (el.dataset.chip) { drill.prep.picked.push(+el.dataset.chip); render(); }
   else if (el.dataset.unpick) { drill.prep.picked.splice(+el.dataset.unpick, 1); render(); }
@@ -1963,7 +1974,6 @@ $app.addEventListener('click', e => {
 });
 
 /* ---------- swiping ---------- */
-const BACK_TO = { '‹ Start': 'home', '‹ Üben': 'alle', '‹ Stand': 'fortschritt', '‹ Runde': 'runde', '‹ Karte': 'karte', '‹ Synonyme': 'synonyme', '‹ Eselsbrücken': 'esel', '‹ Erklärungen': 'wissen', '‹ Übung': 'ueben' };
 const $nav = document.getElementById('nav');
 const tabNow = () => TABS.findIndex(t => t[0] === (screen === 'sprechen' ? 'sprechen' : root));
 const tabButton = i => $nav.querySelector(`[data-tab="${TABS[i][0]}"]`);
@@ -1972,7 +1982,7 @@ const tabButton = i => $nav.querySelector(`[data-tab="${TABS[i][0]}"]`);
 // something (recording, reading, cards, endless practice, a running round) have none, there the button is the way out.
 function swipeTargets() {
   const cleanTalk = talk?.phase === 'intro' && !talk.tries.length;
-  if (!state.current && (['home', 'alle', 'fortschritt'].includes(screen) || (screen === 'sprechen' && cleanTalk && !talk.boss && !talk.fromRound))) {
+  if (!state.current && (['home', 'alle', 'fortschritt'].includes(screen) || (screen === 'sprechen' && cleanTalk && !trail.length))) {
     const at = tabNow(), to = i => TABS[i] && { name: TABS[i][0], tab: i, go: () => tabButton(i).click() };
     return { prev: to(at - 1), next: to(at + 1) };
   }
@@ -1980,17 +1990,18 @@ function swipeTargets() {
   if (screen === 'ueben' && drill?.kind === 'frei' && drill.view === 'q') return {};
   const btn = () => [...$app.querySelectorAll('.icon-btn')].find(b => b.textContent.trim().startsWith('‹'));
   const b = btn(); if (!b) return {};
-  return { prev: { name: b.dataset.go || BACK_TO[b.textContent.trim()] || topicBack, back: true, go: () => btn()?.click() } };
+  return { prev: { name: prev(), back: true, go: () => btn()?.click() } };
 }
 
 // The neighbour is only a picture of the screen. The real one is drawn when the swipe is done.
 function neighbour(t, side) {
   const el = document.createElement('div');
   el.className = 'daneben'; el.inert = true; el.setAttribute('aria-hidden', 'true');
-  const keep = talk;
-  if (t.name === 'sprechen') talk = newTalk(false);
+  const keep = [talk, trail];
+  if (t.name === 'sprechen' && !t.back) talk = newTalk(false);
+  trail = walk(trail, screen, t.name, !t.back);      // so its own "‹" button names the right screen
   try { el.innerHTML = `<div>${views[t.name]()}</div>`; } catch { /* an empty page is fine for a moment */ }
-  talk = keep;
+  [talk, trail] = keep;
   if (t.back && el.firstChild) el.firstChild.style.marginTop = `${-(scrollAt[t.name] || 0)}px`;
   el.style.left = `${side * 100}%`;
   document.body.append(el);
@@ -2006,11 +2017,24 @@ function place(x) {
 }
 function dropTo(at) { $nav.style.setProperty('--tab', String(at)); }
 
+// Going back needs a short hold first, so scrolling never does it by accident. The page lifts when it is ready.
+const HOLD_MS = 300;
+function lift(on) {
+  if (on) $app.style.transformOrigin = `50% ${scrollY + innerHeight / 2}px`;   // the page can be long, shrink around what is visible
+  document.body.classList.toggle('gehoben', on);
+}
+
 document.addEventListener('touchstart', e => {
-  if (drag?.x !== undefined && e.touches.length > 1) { endDrag(true); return; }
+  if (drag && e.touches.length > 1) { endDrag(true); return; }
   if (sliding || e.touches.length > 1 || e.target.closest('input, textarea, audio')) return;
   const p = e.touches[0];
   drag = { x0: p.clientX, y0: p.clientY, last: [[p.clientX, e.timeStamp]], bar: !!e.target.closest('#nav'), screen };
+  drag.to = drag.bar ? {} : swipeTargets();
+  if (drag.to.prev?.back) {
+    const d = drag;
+    d.ready = false;
+    d.timer = setTimeout(() => { if (drag === d && screen === d.screen) { d.ready = true; lift(true); } }, HOLD_MS);
+  }
 }, { passive: true });
 
 document.addEventListener('touchmove', e => {
@@ -2019,9 +2043,8 @@ document.addEventListener('touchmove', e => {
   if (!drag.on) {
     const a = axis(dx, p.clientY - drag.y0);
     if (!a) return;
-    if (a === 'y' || screen !== drag.screen) { drag = null; return; }
+    if (a === 'y' || screen !== drag.screen || drag.ready === false) { endDrag(true); return; }
     drag.on = true; drag.x0 = p.clientX;          // start from here, so the page does not jump
-    drag.to = drag.bar ? {} : swipeTargets();
     if (!drag.bar && !drag.to.prev && !drag.to.next) { drag = null; return; }
     drag.width = innerWidth; drag.at = tabNow();
     document.body.classList.add('zieht');
@@ -2044,6 +2067,7 @@ document.addEventListener('touchmove', e => {
 
 function endDrag(cancelled) {
   const d = drag; drag = null;
+  clearTimeout(d?.timer); lift(false);
   if (!d?.on) return;
   document.body.classList.remove('zieht');
   if (d.bar) {
