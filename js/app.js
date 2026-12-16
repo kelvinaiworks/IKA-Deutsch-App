@@ -2018,7 +2018,7 @@ function place(x) {
 function dropTo(at) { $nav.style.setProperty('--tab', String(at)); }
 
 // Going back needs a short hold first, so scrolling never does it by accident. The page lifts when it is ready.
-const HOLD_MS = 150;
+const HOLD_MS = 70;
 function lift(on) {
   if (on) $app.style.transformOrigin = `50% ${scrollY + innerHeight / 2}px`;   // the page can be long, shrink around what is visible
   document.body.classList.toggle('gehoben', on);
