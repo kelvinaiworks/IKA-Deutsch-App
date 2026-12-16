@@ -526,7 +526,7 @@ function einstellungen() {
         <p class="small mute">Einmal einen GitHub-Schlüssel einfügen, danach wird dein Stand nach jeder Runde automatisch gesendet. Der Schlüssel bleibt nur auf diesem iPhone und kommt nie ins Backup.</p>
         <label class="small" for="tokenIn"><b>GitHub-Schlüssel</b></label>
         <input id="tokenIn" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_..."
-          style="width:100%;font:inherit;border:1px solid var(--edge);border-radius:12px;padding:12px;margin:6px 0;background:var(--card);color:inherit">
+          style="width:100%;font:inherit;border:1px solid var(--edge);border-radius:12px;padding:12px;margin:6px 0;color:inherit">
         <button class="btn" data-action="syncSave">Speichern und testen</button>`}
     </div>
 
@@ -1965,7 +1965,7 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 
 // Glass lights up where the finger is.
 document.addEventListener('pointerdown', e => {
-  const g = e.target.closest?.('.glas'); if (!g) return;
+  const g = e.target.closest?.('.tile, .cardbtn, .glas'); if (!g) return;
   const r = g.getBoundingClientRect();
   g.style.setProperty('--x', `${e.clientX - r.left}px`); g.style.setProperty('--y', `${e.clientY - r.top}px`);
   g.classList.add('beruehrt');

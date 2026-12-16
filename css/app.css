@@ -40,6 +40,9 @@
   --glass-light: inset 0 1px 2px rgba(255,255,255,.9), inset 0 -6px 14px rgba(255,255,255,.35), inset 0 0 1px rgba(12,59,46,.25);
   --glass-touch: rgba(255,255,255,.75);
   --drop: rgba(109,151,115,.34);
+  --panel-glass: rgba(12,59,46,.86);
+  --tip-glass: rgba(255,226,150,.42);
+  --well: rgba(12,59,46,.06);      /* small field inside a box */
   --glass-solid: #F9FAF7;
   --shadow: 0 8px 28px rgba(12,59,46,.14);
   /* soft color behind the glass. Measured: --mute keeps 4.5:1 on the strongest spot */
@@ -87,6 +90,9 @@
   --glass-light: inset 0 1px 1px rgba(255,255,255,.12), inset 0 -6px 14px rgba(255,255,255,.04);
   --glass-touch: rgba(255,255,255,.16);
   --drop: rgba(165,203,171,.24);
+  --panel-glass: rgba(34,84,66,.72);
+  --tip-glass: rgba(90,72,18,.42);
+  --well: rgba(255,255,255,.06);
   --glass-solid: #10352A;
   --shadow: 0 8px 28px rgba(0,0,0,.4);
   --blob1: rgba(109,151,115,.34); --blob2: rgba(255,186,0,.16); --blob3: rgba(187,138,82,.22);
@@ -118,12 +124,12 @@ body.ruhig::before { content: none; }
   .dock.glas { --glass: var(--glass-thick); }
 }
 /* The edge catches light at two opposite corners, like a real pane */
-.glas::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none; background: var(--glass-rim);
+:is(.glas, .card, .tile, .face)::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none; background: var(--glass-rim);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 /* Light under the finger, position set in app.js */
-.glas::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .5s ease;
+:is(.glas, .tile, .cardbtn)::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .5s ease;
   background: radial-gradient(circle 110px at var(--x, 50%) var(--y, 50%), var(--glass-touch), transparent); }
-.glas.beruehrt::after { opacity: 1; transition-duration: .08s; }
+.beruehrt::after { opacity: 1; transition-duration: .08s; }
 @media (prefers-reduced-transparency: reduce) {
   :is(.glas, .card.glas), [data-theme="dunkel"] :is(.glas, .card.glas) { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
@@ -174,7 +180,7 @@ p { margin: 6px 0; }
 /* Stats */
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
 .stat { background: rgba(255,255,255,.1); border-radius: 12px; padding: 10px; }
-.card:not(.deep) .stat { background: var(--bg); }
+.card:not(.deep) .stat { background: var(--well); }
 .stat b { display: block; font-size: 24px; font-weight: 800; }
 .stat span { font-size: 13px; }
 
@@ -319,7 +325,7 @@ p { margin: 6px 0; }
 .fixlist li { margin: 0 0 10px; }
 .presult { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin-top: 12px; }
 .boxes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; text-align: center; margin: 8px 0; }
-.boxes div { background: var(--bg); border-radius: 10px; padding: 8px 2px; display: flex; flex-direction: column; }
+.boxes div { background: var(--well); border-radius: 10px; padding: 8px 2px; display: flex; flex-direction: column; }
 .boxes b { font-size: 22px; }
 .gtable { width: 100%; border-collapse: collapse; font-size: 15px; margin: 10px 0; }
 .gtable th, .gtable td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -344,7 +350,7 @@ p { margin: 6px 0; }
 .ahmbtn:active { transform: scale(.97); }
 .ahmbtn b { display: block; font-size: 48px; }
 .statgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
-.statgrid div { background: var(--bg); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; }
+.statgrid div { background: var(--well); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; }
 .statgrid b { font-size: 26px; }
 .statgrid span { font-size: 13px; color: var(--mute); }
 .time:disabled { opacity: .45; }
@@ -517,3 +523,37 @@ h1 + .opts { margin-top: 16px; }
 .modus .time { min-height: 52px; font-size: 17px; font-weight: 700; }
 .dock .fb p { font-weight: 400; }
 @media (max-width: 359px) { .tile { padding: 12px 10px; } .tile b { font-size: 15px; } }
+
+/* Every box is glass. Boxes in the page get no backdrop-filter: behind them are only soft spots of color, so a blur
+   would change nothing but cost a lot while scrolling. Only what floats above moving content (.glas) really blurs. */
+.card, .tile { position: relative; border-color: transparent; }
+:is(.card, .tile, .face.front):not(.glas) { background: var(--glass-sheen), var(--glass); border-color: transparent; box-shadow: 0 4px 16px rgba(12,59,46,.07), var(--glass-light); }
+.tile { border-radius: 20px; }
+.card { border-radius: 22px; }
+.card.tipcard:not(.glas) { background: var(--glass-sheen), var(--tip-glass); }
+/* Dark green panes keep more color, white text needs it. Their light is softer than on clear glass. */
+:is(.card.deep, .face.rear):not(.glas) { background: linear-gradient(160deg, rgba(255,255,255,.16), transparent 40%, transparent 75%, rgba(255,255,255,.08)), var(--panel-glass); border-color: transparent; box-shadow: var(--shadow), inset 0 1px 1px rgba(255,255,255,.22); }
+:is(.card.deep, .face.rear)::before { background: linear-gradient(135deg, rgba(255,255,255,.55), rgba(255,255,255,.06) 35%, rgba(255,255,255,.04) 62%, rgba(255,255,255,.4)); }
+/* What can be tapped or filled in keeps its visible border */
+/* No id inside :is(), it would outrank .picked, .right and .wrong below */
+:is(.opt, .chip, .time, .search) { background: var(--glass-sheen), var(--glass); box-shadow: var(--glass-light); }
+.built { background: var(--glass); }
+.btn.ghost { background: var(--glass-sheen); box-shadow: var(--glass-light); }
+.card .btn.ghost { background: transparent; }
+.chip.ghostchip { background: transparent; box-shadow: none; }
+.chip.fixed { background: var(--panel); }
+.time[aria-pressed="true"] { background: var(--glass-sheen), var(--drop); }
+.opt.picked { background: var(--action); box-shadow: none; }
+.opt.right { background: var(--good); box-shadow: none; }
+.opt.wrong { background: var(--danger-soft); box-shadow: none; }
+/* Closed worlds are only an outline */
+.card.world.locked { background: transparent; border-color: var(--edge); box-shadow: none; }
+.card.world.locked::before { content: none; }
+.card.rankup { border-color: var(--amber); }
+@media (prefers-reduced-transparency: reduce) {
+  :is(.card, .tile, .face.front, .opt, .chip, .time, .search, .built):not(.deep, .glas, .picked, .right, .wrong, .fixed, .locked) { background: var(--card); }
+  :is(.card.deep, .face.rear):not(.glas) { background: var(--panel); }
+}
+/* The drop stretches while it moves and must not leave the bar */
+.nav { overflow: hidden; }
+#tokenIn { background: var(--glass-sheen), var(--glass); }
