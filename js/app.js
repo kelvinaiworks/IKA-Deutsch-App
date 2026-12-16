@@ -9,6 +9,7 @@ import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
 import { ic } from './icons.js';
+import { axis, turns, dropAt } from './swipe.js';
 import * as T from './practice.js';
 import * as R from './reading.js';
 import * as A from './aloud.js';
@@ -136,7 +137,7 @@ function show(name) {
   flushPractice();
   scrollAt[screen] = window.scrollY;
   if (name !== screen) { stopAudio(true); stopScroll(); }
-  way = byTab || name === screen ? 'fade' : goingBack || ROOT[name] ? 'zurueck' : 'vor';
+  way = slid ? '' : byTab || name === screen ? 'fade' : goingBack || ROOT[name] ? 'zurueck' : 'vor';
   if (ROOT[name]) root = name;
   screen = name;
   clearInterval(tick);
@@ -153,6 +154,7 @@ function show(name) {
 
 let painted = null;
 let way = 'fade', byTab = false;   // how the next screen comes in
+let slid = false;                  // the finger already moved the next screen in
 let lastBar = null;                // where the progress bar stood before
 const viewKey = () => [screen, drill?.view, drill?.run && drill.run.pos - (drill.ans ? 1 : 0), lese?.phase, talk?.phase, flash?.queue[0]?.front, flash?.queue.length, topicId, state.current?.index].join('|');
 
@@ -162,8 +164,8 @@ const say = text => { document.getElementById('say').textContent = text; };
 const scrollAt = {};      // list screens keep their place
 let goingBack = false;    // set while a "‹" button is handled
 
+const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, schwach, fortschritt };
 function render() {
-  const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, schwach, fortschritt };
   // Only new content fades in. An answer or a selection changes in place, without the page flashing.
   const key = viewKey();
   $app.innerHTML = `<div class="${key === painted ? '' : way}">${views[screen]()}</div>`;
@@ -1419,16 +1421,16 @@ function talkCard() {
 // One recording. A summary has two of them (talk.tries keeps the results).
 const freshTake = () => ({ phase: 'intro', ahm: 0, heard: false, text: '', frames: [], srError: null, audioUrl: null, result: null });
 
-function startTalk(fromRound, bossTopic = null, length = null) {
+function newTalk(fromRound, bossTopic = null, length = null) {
   const sp = state.progress.speak || P.emptySpeak();
   const topic = bossTopic || todayTalkTopic();
-  talk = {
+  return {
     fromRound, boss: !!bossTopic, skip: 0, topic,
     length: topic.begriffe ? P.SUM_LENGTH : length || sp.unlocked || P.LENGTHS[0],
     tries: [], ...freshTake(),
   };
-  show('sprechen');
 }
+function startTalk(...how) { talk = newTalk(...how); show('sprechen'); }
 
 // o gets frames, text, srError, audioUrl and seconds; o.length is the time limit.
 async function startAudio(o, { screen: where, onStart, onReady }) {
@@ -1959,6 +1961,117 @@ $app.addEventListener('click', e => {
   else actions[el.dataset.action]?.();
   goingBack = false;
 });
+
+/* ---------- swiping ---------- */
+const BACK_TO = { '‹ Start': 'home', '‹ Üben': 'alle', '‹ Stand': 'fortschritt', '‹ Runde': 'runde', '‹ Karte': 'karte', '‹ Synonyme': 'synonyme', '‹ Eselsbrücken': 'esel', '‹ Erklärungen': 'wissen', '‹ Übung': 'ueben' };
+const $nav = document.getElementById('nav');
+const tabNow = () => TABS.findIndex(t => t[0] === (screen === 'sprechen' ? 'sprechen' : root));
+const tabButton = i => $nav.querySelector(`[data-tab="${TABS[i][0]}"]`);
+
+// What a swipe does here: { prev, next }, each { name, go }. Screens where a slip of the finger would cost
+// something (recording, reading, cards, endless practice, a running round) have none, there the button is the way out.
+function swipeTargets() {
+  const cleanTalk = talk?.phase === 'intro' && !talk.tries.length;
+  if (!state.current && (['home', 'alle', 'fortschritt'].includes(screen) || (screen === 'sprechen' && cleanTalk && !talk.boss && !talk.fromRound))) {
+    const at = tabNow(), to = i => TABS[i] && { name: TABS[i][0], tab: i, go: () => tabButton(i).click() };
+    return { prev: to(at - 1), next: to(at + 1) };
+  }
+  if (screen === 'karten' || (screen === 'lesen' && lese?.phase !== 'intro') || (screen === 'sprechen' && !cleanTalk && talk?.phase !== 'result')) return {};
+  if (screen === 'ueben' && drill?.kind === 'frei' && drill.view === 'q') return {};
+  const btn = () => [...$app.querySelectorAll('.icon-btn')].find(b => b.textContent.trim().startsWith('‹'));
+  const b = btn(); if (!b) return {};
+  return { prev: { name: b.dataset.go || BACK_TO[b.textContent.trim()] || topicBack, back: true, go: () => btn()?.click() } };
+}
+
+// The neighbour is only a picture of the screen. The real one is drawn when the swipe is done.
+function neighbour(t, side) {
+  const el = document.createElement('div');
+  el.className = 'daneben'; el.inert = true; el.setAttribute('aria-hidden', 'true');
+  const keep = talk;
+  if (t.name === 'sprechen') talk = newTalk(false);
+  try { el.innerHTML = `<div>${views[t.name]()}</div>`; } catch { /* an empty page is fine for a moment */ }
+  talk = keep;
+  if (t.back && el.firstChild) el.firstChild.style.marginTop = `${-(scrollAt[t.name] || 0)}px`;
+  el.style.left = `${side * 100}%`;
+  document.body.append(el);
+  return el;
+}
+
+let drag = null;        // the finger on the page or on the bar
+let sliding = false;    // a page is on its way, new touches wait
+
+function place(x) {
+  $app.style.transform = x ? `translateX(${x}px)` : '';
+  for (const el of document.querySelectorAll('.daneben')) el.style.transform = `translateX(${x}px)`;
+}
+function dropTo(at) { $nav.style.setProperty('--tab', String(at)); }
+
+document.addEventListener('touchstart', e => {
+  if (drag?.x !== undefined && e.touches.length > 1) { endDrag(true); return; }
+  if (sliding || e.touches.length > 1 || e.target.closest('input, textarea, audio')) return;
+  const p = e.touches[0];
+  drag = { x0: p.clientX, y0: p.clientY, last: [[p.clientX, e.timeStamp]], bar: !!e.target.closest('#nav'), screen };
+}, { passive: true });
+
+document.addEventListener('touchmove', e => {
+  if (!drag) return;
+  const p = e.touches[0], dx = p.clientX - drag.x0;
+  if (!drag.on) {
+    const a = axis(dx, p.clientY - drag.y0);
+    if (!a) return;
+    if (a === 'y' || screen !== drag.screen) { drag = null; return; }
+    drag.on = true; drag.x0 = p.clientX;          // start from here, so the page does not jump
+    drag.to = drag.bar ? {} : swipeTargets();
+    if (!drag.bar && !drag.to.prev && !drag.to.next) { drag = null; return; }
+    drag.width = innerWidth; drag.at = tabNow();
+    document.body.classList.add('zieht');
+  }
+  if (e.cancelable) e.preventDefault();
+  drag.last = [...drag.last.filter(l => e.timeStamp - l[1] < 80), [p.clientX, e.timeStamp]];
+  if (drag.bar) {
+    const r = $nav.getBoundingClientRect();
+    drag.drop = dropAt(p.clientX - r.left - 6, r.width - 12, TABS.length);
+    dropTo(drag.drop);
+    return;
+  }
+  let x = p.clientX - drag.x0;
+  const side = x > 0 ? 'prev' : 'next', t = drag.to[side];
+  if (t && !drag[side]) drag[side] = neighbour(t, x > 0 ? -1 : 1);
+  if (!t) x *= .25;                                // nothing there: the page gives a little and holds
+  drag.x = x; place(x);
+  if (t && !t.back) dropTo(drag.at - x / drag.width);
+}, { passive: false });
+
+function endDrag(cancelled) {
+  const d = drag; drag = null;
+  if (!d?.on) return;
+  document.body.classList.remove('zieht');
+  if (d.bar) {
+    const i = Math.round(d.drop ?? d.at);
+    if (cancelled || i === d.at) dropTo(d.at); else tabButton(i).click();
+    return;
+  }
+  const x = d.x || 0, t = d.to[x > 0 ? 'prev' : 'next'];
+  const [a, b] = [d.last[0], d.last[d.last.length - 1]], speed = b[1] > a[1] ? (b[0] - a[0]) / (b[1] - a[1]) : 0;
+  const go = !cancelled && t && screen === d.screen && turns(x, speed, d.width);
+  sliding = true;
+  document.body.classList.add('gleitet');
+  place(go ? Math.sign(x) * d.width : 0);
+  if (!t?.back) dropTo(go ? t.tab : d.at);
+  setTimeout(() => {
+    document.body.classList.remove('gleitet');
+    // The screen may have changed on its own meanwhile, then that one stays.
+    if (go && screen === d.screen) { slid = true; try { t.go(); } finally { slid = false; } }
+    place(0);
+    document.querySelectorAll('.daneben').forEach(el => el.remove());
+    sliding = false;
+  }, calm.matches ? 0 : MITTEL + 20);
+}
+document.addEventListener('touchend', e => {
+  if (drag?.on) drag.last = [...drag.last.filter(l => e.timeStamp - l[1] < 80), [drag.last.at(-1)[0], e.timeStamp]];
+  endDrag(false);
+}, { passive: true });
+document.addEventListener('touchcancel', () => endDrag(true), { passive: true });
 
 // iOS shows the pressed state (:active) only when the page listens for touches.
 document.addEventListener('touchstart', () => {}, { passive: true });

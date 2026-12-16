@@ -102,11 +102,12 @@
 }
 
 /* manipulation: no zoom on double tap (it also swallows fast taps on a button); pinch zoom still works */
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: pan-y pinch-zoom; }
 button { -webkit-user-select: none; user-select: none; }
 html { background: var(--bg); }
 html, body { margin: 0; color: var(--ink); }
-body { overflow-x: clip; }
+/* Both are needed: with body alone a page that slides to the right makes the viewport wider and the bar jumps */
+html, body { overflow-x: clip; }
 /* Two or three soft spots of color. Without them frosted glass is only gray. Reading screens switch them off. */
 body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background:
   radial-gradient(circle at 12% 14%, var(--blob1), transparent 46%), radial-gradient(circle at 96% 38%, var(--blob2), transparent 42%), radial-gradient(circle at 26% 92%, var(--blob3), transparent 46%); }
@@ -557,3 +558,10 @@ h1 + .opts { margin-top: 16px; }
 /* The drop stretches while it moves and must not leave the bar */
 .nav { overflow: hidden; }
 #tokenIn { background: var(--glass-sheen), var(--glass); }
+
+/* Swiping: the page and its neighbour follow the finger (app.js), "gleitet" is the way to the end position */
+.daneben { position: fixed; top: env(safe-area-inset-top); bottom: 0; width: 100%; overflow: hidden; pointer-events: none; z-index: 1; }
+.daneben > div { max-width: 520px; margin: 0 auto; padding: 18px; }
+.daneben *, .zieht #app * { animation: none !important; }
+.gleitet :is(#app, .daneben) { transition: transform var(--mittel) var(--raus); }
+.zieht .navmark { transition: none; }
