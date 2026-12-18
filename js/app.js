@@ -130,9 +130,13 @@ function toast(msg) {
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 3500);
 }
 
+// One article pack a day belongs to the plan. More is always possible in the trainer.
+const artDone = () => !!T.dayDone(state.progress, today()).artikel;
+const artOpen = () => !artDone() && !!K.nextPack(state.progress.artikel);
+
 function roundPreview(minutes) {
   // No due cards: the review block is skipped and its time goes to grammar.
-  return buildRound(minutes, { dueCards: C.dueCount(state.cards, today()), date: today(), lautDone: loudDone() });
+  return buildRound(minutes, { dueCards: C.dueCount(state.cards, today()), date: today(), lautDone: loudDone(), artikel: artOpen() });
 }
 
 async function keepAwake(on) {
@@ -256,7 +260,7 @@ function todayStep() {
   if (open) return { top: 'Angefangen', title: open.info.title, note: open.kind === 'frei' ? 'Dein Stand ist gespeichert.' : `Weiter bei Aufgabe ${Math.min(open.run.pos + 1, open.run.queue.length)} von ${open.run.queue.length}`, btn: 'Weitermachen', action: 'drillResume' };
   if (!state.progress.placement) return { top: 'Zum Start', title: 'Einstufungstest', note: '21 Aufgaben, etwa 5 Minuten. Danach startest du an der richtigen Stelle.', btn: 'Test starten', action: 'placement' };
   const due = C.dueCount(state.cards, today()), weak = weakSpots()[0], next = G.nextStep(state.progress), text = nextRead();
-  const steps = T.dayPlan(state.progress, today(), { due, weak: !!weak, hasLevel: !!next, hasText: !!text });
+  const steps = T.dayPlan(state.progress, today(), { due, weak: !!weak, hasLevel: !!next, hasText: !!text, hasArtikel: artOpen() });
   const i = steps.findIndex(s => !s.done);
   if (i < 0) return { top: 'Für heute fertig', title: 'Alles geschafft, stark!', note: due ? `${due} Karten warten noch. Sie kommen morgen dran, oder du nimmst sie gleich mit.` : 'Wenn du noch Lust hast, such dir unten etwas aus.', btn: due ? 'Noch mehr wiederholen' : null, action: 'playReview', steps };
   const s = steps[i];
@@ -265,6 +269,7 @@ function todayStep() {
     review: () => ({ title: `${s.n} ${s.n === 1 ? 'Karte' : 'Karten'} wiederholen`, note: `etwa ${Math.ceil(s.n / 5)} Min${due > s.n ? ` · ${due} sind fällig, ${s.n} reichen für heute` : ''}`, action: 'playReview' }),
     schwach: () => ({ title: weak.title, note: `etwa 3 Min · deine größte Schwachstelle, ${weak.n} ${weak.n === 1 ? 'Satz sitzt' : 'Sätze sitzen'} noch nicht`, action: 'weakTop' }),
     level: () => ({ title: next.title, note: `etwa 3 Min · ${next.type === 'boss' ? 'Boss-Kampf' : 'neues Level'}, ${next.world}`, action: 'playNextHome' }),
+    artikel: () => ({ title: 'Der, die oder das?', note: `etwa 4 Min · ${K.nextPack(state.progress.artikel).titel}, 20 Wörter`, action: 'artStart' }),
     lesen: () => ({ title: text.titel, note: `etwa ${R.READ_MINUTES} Min · lesen und Fragen beantworten`, action: 'readStart' }),
     sprechen: () => read ? { title: 'Text in 1 Minute zusammenfassen', note: `etwa 4 Min · "${read.titel}", zwei Versuche`, action: 'talkStart' }
       : { title: 'Frei sprechen', note: `etwa 3 Min · ${todayTalkTopic().text}`, action: 'talkStart' },
@@ -451,7 +456,7 @@ function zeit() {
       <ul class="legend">
         ${r.blocks.map(b => `<li><span class="dot" style="background:var(--b-${b.id})"></span>${b.title}<span class="min">${b.minutes} Min</span></li>`).join('')}
       </ul>
-      ${noCards ? '<p class="small mute">Heute sind keine Karten fällig, die Zeit geht in Grammatik.</p>' : C.dueCount(state.cards, today()) > T.NEW_LIMIT ? `<p class="small mute">${C.dueCount(state.cards, today())} Karten warten. Darum bekommt die Wiederholung heute mehr Zeit und Neues macht Pause.</p>` : ''}
+      ${noCards ? '<p class="small mute">Heute sind keine Karten fällig, die Zeit geht in die anderen Blöcke.</p>' : C.dueCount(state.cards, today()) > T.NEW_LIMIT ? `<p class="small mute">${C.dueCount(state.cards, today())} Karten warten. Darum bekommt die Wiederholung heute mehr Zeit und Neues macht Pause.</p>` : ''}
     </div>
     <button class="btn" data-action="start">Los geht's</button>`;
 }
@@ -473,7 +478,7 @@ function runde() {
       </svg>
       <div class="t"><span id="clock">${mmss(b.minutes * 60)}</span><small id="clockLabel">übrig</small></div>
     </div>
-    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : b.id === 'autoscroll' ? scrollCard() : b.id === 'synonyme' ? synCard() : ''}
+    ${b.id === 'grammatik' ? grammarCard() : b.id === 'wiederholung' ? reviewCard() : b.id === 'sprechen' ? talkCard() : b.id === 'lesen' ? readCard() : b.id === 'autoscroll' ? scrollCard() : b.id === 'synonyme' ? synCard() : b.id === 'artikel' ? artCard() : ''}
     <div class="row" style="margin-top:12px">
       <button class="btn ghost" data-action="skip">Überspringen</button>
       <button class="btn ghost" id="doneBtn" data-action="done">Fertig</button>
@@ -752,9 +757,9 @@ function finishDrill() {
   if (['frei', 'schwach', 'level', 'boss'].includes(drill.kind)) cards = C.relapse(cards, wrongIds, date);
   // New mistakes come back tomorrow. Due today they would reopen a review that was just finished.
   cards = C.syncFromMistakes(cards, progress.mistakes, C.addDays(date, 1));
-  const step = { review: 'review', schwach: 'schwach', level: 'level', boss: 'level' }[drill.kind];
-  // A level that was not passed is still open, so the day plan keeps it.
-  if (step && (step !== 'level' || sc.passed)) progress = T.markDay(progress, date, step, step === 'review' ? drill.run.items.length : 1);
+  const step = { review: 'review', schwach: 'schwach', level: 'level', boss: 'level', art: 'artikel' }[drill.kind];
+  // A level or article pack that was not passed is still open, so the day plan keeps it.
+  if (step && (!['level', 'artikel'].includes(step) || sc.passed)) progress = T.markDay(progress, date, step, step === 'review' ? drill.run.items.length : 1);
   const xpBefore = G.totalXp(state);
   commit({ ...state, progress, cards });
   drill.result = { ...sc, newlyPassed, placement, xp: G.totalXp(state) - xpBefore, wrong: D.mistakes(drill.run) };
@@ -879,7 +884,7 @@ function resultView() {
     <p class="mute">${r.right} von ${r.total} beim ersten Versuch richtig.${test && !r.passed ? ` Du brauchst ${need}.` : ''}</p>
     ${r.xp ? `<div class="card deep"><b class="big lemon">+${r.xp} XP</b><p class="small">${K.packById(d.wi).titel} geschafft.</p></div>` : ''}
     ${wrong.length ? `<div class="card"><h2>Diese nochmal merken</h2><ul class="fixlist">${wrong.map(x => `<li><b>${x.art} ${x.w}</b>${x.sinn ? ` (${x.sinn})` : ''}<br><span class="small mute">${x.satz}${x.merk ? ` ${x.merk}` : ''}</span></li>`).join('')}</ul>${test && r.passed ? '<p class="small mute">Sie kommen morgen in deine Wiederholung.</p>' : ''}</div>` : ''}
-    ${test && r.passed && next ? `<button class="btn" data-art="${next.id}">Nächstes Paket: ${next.titel}</button>` : ''}
+    ${test && r.passed && next && !d.fromRound ? `<button class="btn" data-art="${next.id}">Nächstes Paket: ${next.titel}</button>` : ''}
     ${test && r.passed ? '' : `<button class="btn ${test ? '' : 'ghost'}" data-action="drillAgain">${test ? 'Nochmal versuchen' : 'Nochmal üben'}</button>`}
     ${back}`;
   }
@@ -1019,6 +1024,25 @@ function startEsel(id) {
 }
 
 /* ---------- article trainer ---------- */
+
+// The article block inside a round.
+function artCard() {
+  const st = state.progress.artikel, p = K.nextPack(st), done = artDone();
+  const practice = K.learned(st).length ? `<button class="btn ${done || !p ? '' : 'ghost'}" data-action="artPractice">Gemischt üben</button>` : '';
+  if (done || !p) return `
+    <div class="card">
+      <h2>${p ? 'Paket für heute geschafft!' : 'Alle Pakete geschafft!'}</h2>
+      ${p ? `<p class="small mute">Als Nächstes kommt: ${p.titel}.</p>` : ''}
+      ${practice}
+    </div>`;
+  return `
+    <div class="card">
+      <span class="mute small">Paket ${ARTIKEL.indexOf(p) + 1} von ${ARTIKEL.length} · ${p.worte.length} Wörter</span>
+      <h2>${p.titel}</h2>
+      <button class="btn lemon-btn" data-action="artStart">Paket starten</button>
+      ${practice}
+    </div>`;
+}
 
 function artikel() {
   const st = state.progress.artikel, p = K.nextPack(st), known = K.learned(st).length;
@@ -1866,7 +1890,8 @@ const actions = {
   synTest() { const p = Q.nextPack(state.progress.syn); if (p) startDrill('syn', p.id, null, !!state.current); },
   eselTest() { startDrill('esel', flash.pack, null, false); },
   eselPractice() { startDrill('eselfrei', null, null, false); },
-  artPractice() { startDrill('artfrei', null, null, false); },
+  artStart() { const p = K.nextPack(state.progress.artikel); if (p) startDrill('art', p.id, null, !!state.current); },
+  artPractice() { startDrill('artfrei', null, null, !!state.current); },
   synPractice() { startDrill('synfrei', null, null, !!state.current); },
   scrollStart() { startScroll(); },
   scrollPause() { scroller.paused = !scroller.paused; document.getElementById('promptPause').textContent = scroller.paused ? 'Weiter' : 'Pause'; },
@@ -2011,7 +2036,7 @@ $app.addEventListener('click', e => {
   else if (el.dataset.level) levelTap(el.dataset.level);
   else if (el.dataset.weak) startDrill('schwach', el.dataset.weak, null, false);
   else if (el.dataset.esel) startEsel(el.dataset.esel);
-  else if (el.dataset.art) startDrill('art', el.dataset.art, null, false);
+  else if (el.dataset.art) startDrill('art', el.dataset.art, null, !!state.current);
   else if (el.dataset.topic) { topicId = el.dataset.topic; show('thema'); }
   else if (el.dataset.pick) pickOption(+el.dataset.pick);
   else if (el.dataset.chip) { drill.prep.picked.push(+el.dataset.chip); render(); }

@@ -55,6 +55,7 @@
   --b-lesen: #BB8A52;
   --b-autoscroll: #A9C4AC;
   --b-synonyme: #DDBE94;
+  --b-artikel: #8F5B34;
   --kurz: 120ms; --mittel: 220ms; --lang: 380ms;
   --raus: cubic-bezier(.2, .8, .3, 1);
   --unten: max(12px, env(safe-area-inset-bottom));
@@ -99,6 +100,7 @@
   --s0: #1D4737; --s1: #35614C; --s2: #6D9773; --s3: #A5CBAB; --s4: #DDEBDD;
   --b-grammatik: #CFE3D0;
   --b-autoscroll: #4C7A57;
+  --b-artikel: #D98E4A;
 }
 
 /* manipulation: no zoom on double tap (it also swallows fast taps on a button); pinch zoom still works */

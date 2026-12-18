@@ -143,3 +143,24 @@ Deno.test('speaking curve: one average per day, short runs left out', () => {
   const runs = [{ date: '2026-12-15', seconds: 30, fpm: 2 }, { date: '2026-12-15', seconds: 60, fpm: 4 }, { date: DAY, seconds: 5, fpm: 9 }, { date: DAY, seconds: 60, fpm: 1 }];
   assertEquals(P.speakCurve(runs, DAY, r => r.fpm), [{ date: '2026-12-15', wert: 3 }, { date: DAY, wert: 1 }]);
 });
+
+Deno.test('articles: every second day in a round, daily in 30 minutes, minutes still add up', () => {
+  const plan = (m, date, o = {}) => buildRound(m, { date, artikel: true, ...o }).blocks;
+  const on = '2026-12-18', off = '2026-12-19';
+  const has = b => b.some(x => x.id === 'artikel');
+  assertEquals([5, 10, 15, 20, 30].map(m => has(plan(m, on))), [false, true, true, true, true]);
+  assertEquals([5, 10, 15, 20, 30].map(m => has(plan(m, off))), [false, false, false, false, true]);
+  for (const date of [on, off]) for (const m of [5, 10, 15, 20, 30]) for (const dueCards of [null, 0, 3, 25, 104]) {
+    assertEquals(plan(m, date, { dueCards }).reduce((n, b) => n + b.minutes, 0), m, `${m} Min, ${dueCards} Karten`);
+  }
+  assert(!has(buildRound(10, { date: on, artikel: false }).blocks));
+  assert(!has(plan(10, on, { dueCards: 104 })));
+});
+
+Deno.test('articles: one pack a day in the day plan, paused while many cards wait', () => {
+  const o = { due: 0, weak: false, hasLevel: true, hasText: true, hasArtikel: true };
+  const ids = (p, x = {}) => T.dayPlan(p, DAY, { ...o, ...x }).map(s => [s.id, s.done]);
+  assertEquals(ids({}), [['level', false], ['artikel', false], ['lesen', false], ['sprechen', false]]);
+  assertEquals(ids({}, { due: 21 }).map(x => x[0]), ['review', 'lesen', 'sprechen']);
+  assertEquals(ids(T.markDay({}, DAY, 'artikel'), { hasArtikel: false })[1], ['artikel', true]);
+});
