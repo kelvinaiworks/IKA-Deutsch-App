@@ -456,7 +456,7 @@ function zeit() {
       <ul class="legend">
         ${r.blocks.map(b => `<li><span class="dot" style="background:var(--b-${b.id})"></span>${b.title}<span class="min">${b.minutes} Min</span></li>`).join('')}
       </ul>
-      ${noCards ? '<p class="small mute">Heute sind keine Karten fällig, die Zeit geht in die anderen Blöcke.</p>' : C.dueCount(state.cards, today()) > T.NEW_LIMIT ? `<p class="small mute">${C.dueCount(state.cards, today())} Karten warten. Darum bekommt die Wiederholung heute mehr Zeit und Neues macht Pause.</p>` : ''}
+      ${noCards ? '<p class="small mute">Heute sind keine Karten fällig, die Zeit geht in die anderen Blöcke.</p>' : C.dueCount(state.cards, today()) > T.NEW_LIMIT ? `<p class="small mute">${C.dueCount(state.cards, today())} Karten warten. Darum machen neue Level und Synonyme heute Pause.</p>` : ''}
     </div>
     <button class="btn" data-action="start">Los geht's</button>`;
 }

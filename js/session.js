@@ -79,11 +79,12 @@ export function buildRound(minutes, opts = {}) {
     plan.wiederholung = 0;
   }
 
-  // Many cards waiting: review gets more time, taken from new material (synonyms first, then articles, then grammar).
+  // Many cards waiting: review gets more time, taken from new material (synonyms first, then grammar).
+  // The article block keeps its time: articles are the main goal and a pack adds only a few cards.
   // A leftover under 3 minutes is too short for a level, so review takes it as well.
   if (opts.dueCards > 0 && plan.wiederholung) {
     let need = Math.min(REVIEW_MAX_MIN, Math.ceil(opts.dueCards / CARDS_PER_MIN)) - plan.wiederholung;
-    for (const id of ['synonyme', 'artikel', 'grammatik']) {
+    for (const id of ['synonyme', 'grammatik']) {
       if (need <= 0 || !plan[id]) continue;
       const take = plan[id] - need < 3 ? plan[id] : need;
       plan[id] -= take; plan.wiederholung += take; need -= take;

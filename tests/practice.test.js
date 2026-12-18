@@ -154,13 +154,13 @@ Deno.test('articles: every second day in a round, daily in 30 minutes, minutes s
     assertEquals(plan(m, date, { dueCards }).reduce((n, b) => n + b.minutes, 0), m, `${m} Min, ${dueCards} Karten`);
   }
   assert(!has(buildRound(10, { date: on, artikel: false }).blocks));
-  assert(!has(plan(10, on, { dueCards: 104 })));
+  for (const m of [10, 15, 20, 30]) assert(has(plan(m, on, { dueCards: 104 })), `${m} Min mit vielen Karten`);
 });
 
-Deno.test('articles: one pack a day in the day plan, paused while many cards wait', () => {
+Deno.test('articles: one pack a day in the day plan, also while many cards wait', () => {
   const o = { due: 0, weak: false, hasLevel: true, hasText: true, hasArtikel: true };
   const ids = (p, x = {}) => T.dayPlan(p, DAY, { ...o, ...x }).map(s => [s.id, s.done]);
   assertEquals(ids({}), [['level', false], ['artikel', false], ['lesen', false], ['sprechen', false]]);
-  assertEquals(ids({}, { due: 21 }).map(x => x[0]), ['review', 'lesen', 'sprechen']);
+  assertEquals(ids({}, { due: 21 }).map(x => x[0]), ['review', 'artikel', 'lesen', 'sprechen']);
   assertEquals(ids(T.markDay({}, DAY, 'artikel'), { hasArtikel: false })[1], ['artikel', true]);
 });

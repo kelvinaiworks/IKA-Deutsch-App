@@ -41,7 +41,7 @@ export function markDay(progress, date, step, n = 1) {
 /* ---------- the one thing to do next ---------- */
 
 export const REVIEW_GOAL = 20;  // cards per day that the day plan asks for
-export const NEW_LIMIT = 20;    // more cards than this still waiting: no new level or article pack today
+export const NEW_LIMIT = 20;    // more cards than this still waiting: no new level today (the article pack stays)
 
 // Kelvin's goal is fewer grammar mistakes, so review, weak spot and level come before reading and speaking.
 // Returns the steps of today in order, each with done = true or false.
@@ -51,7 +51,7 @@ export function dayPlan(progress, date, { due, weak, hasLevel, hasText, hasArtik
   if (due || reviewed) steps.push({ id: 'review', done: !due || reviewed >= REVIEW_GOAL, n: Math.min(due, REVIEW_GOAL) });
   if (weak || d.schwach) steps.push({ id: 'schwach', done: !!d.schwach });
   if (d.level || (hasLevel && due <= NEW_LIMIT)) steps.push({ id: 'level', done: !!d.level });
-  if (d.artikel || (hasArtikel && due <= NEW_LIMIT)) steps.push({ id: 'artikel', done: !!d.artikel });
+  if (d.artikel || hasArtikel) steps.push({ id: 'artikel', done: !!d.artikel });
   if (hasText || d.lesen) steps.push({ id: 'lesen', done: !!d.lesen });
   steps.push({ id: 'sprechen', done: !!d.sprechen });
   return steps;
