@@ -100,7 +100,8 @@ async function call(box, method, path, opts = {}, fetchFn = fetch) {
 export async function checkGrammar(box, blob, fetchFn = fetch) {
   const r = await call(box, 'POST', '/functions/v1/grammatik', { raw: blob }, fetchFn);
   if (r.ok && r.data && Array.isArray(r.data.fehler)) return { ok: true, transkript: r.data.transkript || '', fehler: r.data.fehler };
-  return { ok: false, error: r.data?.error || errorText(r.status, r.code) };
+  // Status 0 here mostly means the server gave up (time limit), not that the phone is offline.
+  return { ok: false, error: r.data?.error || (r.status === 0 ? 'Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.' : errorText(r.status, r.code)) };
 }
 
 export async function endSession(box, fetchFn = fetch) { await call(box, 'POST', '/auth/v1/logout?scope=local', {}, fetchFn); }

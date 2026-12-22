@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@1';
-import { cleanErrors, judge, analyse, THEMEN } from '../supabase/functions/grammatik/lib.js';
+import { cleanErrors, judge, analyse, THEMEN, MODEL_JUDGE } from '../supabase/functions/grammatik/lib.js';
 import { TOPICS } from '../js/content/wissen.js';
 
 globalThis.GRAMMATIK_WAIT = 0;
@@ -31,7 +31,7 @@ Deno.test('busy Gemini is tried again, then a 503 goes to the app', async () => 
   const busy = () => { calls++; return reply(503, ''); };
   let err;
   try { await judge(T, 'k', busy); } catch (e) { err = e; }
-  assertEquals([calls, err.status], [2, 503]);
+  assertEquals([calls, err.status], [2 * MODEL_JUDGE.length, 503]);
 });
 
 Deno.test('analyse: transcript first, then the judged errors', async () => {
@@ -43,7 +43,7 @@ Deno.test('analyse: transcript first, then the judged errors', async () => {
       : reply(200, JSON.stringify({ fehler: [{ falsch: 'in die Büro', richtig: 'in das Büro', thema: 'genus', erklaerung: 'Büro ist sächlich.' }] }));
   };
   const r = await analyse(new Uint8Array([1, 2, 3]), 'audio/mp4', 'geheim', fake);
-  assertEquals(seen, [['gemini-flash-lite-latest', 'geheim', true], ['gemini-flash-latest', 'geheim', false]]);
+  assertEquals(seen, [['gemini-flash-lite-latest', 'geheim', true], ['gemini-3-flash-preview', 'geheim', false]]);
   assertEquals(r, { transkript: T, fehler: [{ falsch: 'in die Büro', richtig: 'in das Büro', thema: 'genus', erklaerung: 'Büro ist sächlich.' }] });
 });
 
@@ -88,4 +88,11 @@ Deno.test('checkGrammar sends the recording as it is, with the user token', asyn
   assertEquals(ok, { ok: true, transkript: T, fehler: F });
   const busy = await O.checkGrammar(box, blob, () => Promise.resolve(new Response(JSON.stringify({ error: 'Gemini ist gerade überlastet.' }), { status: 503 })));
   assertEquals(busy, { ok: false, error: 'Gemini ist gerade überlastet.' });
+});
+
+Deno.test('a used-up daily limit moves on to the next model at once', async () => {
+  const asked = [];
+  const fake = url => { const m = url.split('/models/')[1].split(':')[0]; asked.push(m); return m === 'gemini-3.6-flash' ? reply(200, '{"fehler":[]}') : reply(429, ''); };
+  assertEquals(await judge(T, 'k', fake), []);
+  assertEquals(asked, ['gemini-3-flash-preview', 'gemini-3.6-flash']);
 });

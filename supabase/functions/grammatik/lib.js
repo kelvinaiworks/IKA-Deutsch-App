@@ -4,9 +4,10 @@
 // No secrets here: the Gemini key comes from the caller (Supabase secret or a local file).
 
 export const MODEL_HEAR = 'gemini-flash-lite-latest';
-// Only the bigger model judges: the small one was fast but taught wrong rules in the test
-// ("von meines Chefs"). Thinking 'low' keeps it at about 5 s instead of 1 to 2 minutes.
-export const MODEL_JUDGE = ['gemini-flash-latest'];
+// Only bigger models judge: the small one was fast but taught wrong rules in the test
+// ("von meines Chefs"). Several, because each has its own small free daily limit and they are
+// often busy. Test 22.12.: 3-flash-preview 12 s and 11 of 11, 3.6-flash 42 s and 11 of 11.
+export const MODEL_JUDGE = ['gemini-3-flash-preview', 'gemini-3.6-flash', 'gemini-flash-latest'];
 export const MAX_BYTES = 4 * 1024 * 1024;   // about 4 minutes of iPhone audio
 
 // The topics of the app (js/content/wissen.js) that a spoken grammar error can belong to.
@@ -69,25 +70,47 @@ const SCHEMA = {
   required: ['fehler'],
 };
 
-// Gemini is often busy (503), the bigger model more than the small one. Then: try again once,
-// after that the next model in the list.
-async function gemini(models, parts, key, fetchFn, config = {}, wait = ms => new Promise(r => setTimeout(r, ms))) {
+// Gemini is often busy (503) or just slow, the bigger model more than the small one. Then: try
+// again once, after that the next model in the list. Each call has its own time limit, and all of
+// it has to end well before Supabase stops the function (150 s on the free plan).
+export const CALL_MS = 25000, TOTAL_MS = 120000;
+// Without 'low' the bigger model thinks for one to two minutes. The small one gets no setting.
+const forModel = (model, config) => model.includes('lite') ? config : { thinkingConfig: { thinkingLevel: 'low' }, ...config };
+
+async function gemini(models, parts, key, fetchFn, config = {}, end = Infinity, wait = ms => new Promise(r => setTimeout(r, ms))) {
   let last;
   for (const model of [models].flat()) {
     for (let i = 0; i < 2; i++) {
-      try { return await geminiOnce(model, parts, key, fetchFn, config); }
-      catch (err) { last = err; if (err.status !== 503) throw err; await wait(globalThis.GRAMMATIK_WAIT ?? 1500); }
+      const t0 = Date.now(), left = end - t0;
+      if (left < 5000) { const err = new Error('zu langsam'); err.status = 503; throw last || err; }
+      try {
+        const out = await geminiOnce(model, parts, key, fetchFn, forModel(model, config), Math.min(globalThis.GRAMMATIK_CALL_MS ?? CALL_MS, left));
+        console.log(`gemini ${model} ok ${Date.now() - t0} ms`);
+        return out;
+      } catch (err) {
+        console.log(`gemini ${model} ${err.status || ''} ${err.message} after ${Date.now() - t0} ms`);
+        last = err;
+        if (err.status === 429) break;          // daily limit of this model: the next one has its own
+        if (err.status !== 503) throw err;
+        await wait(globalThis.GRAMMATIK_WAIT ?? 1500);
+      }
     }
   }
   throw last;
 }
 
-async function geminiOnce(model, parts, key, fetchFn, config) {
-  const res = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, ...config } }),
-  });
+async function geminiOnce(model, parts, key, fetchFn, config, ms) {
+  let res;
+  try {
+    res = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, ...config } }),
+      signal: AbortSignal.timeout(ms),
+    });
+  } catch (e) {
+    const err = new Error(e.name === 'TimeoutError' ? 'zu langsam' : 'nicht erreichbar'); err.status = 503; throw err;
+  }
   if (!res.ok) {
     const err = new Error(res.status === 429 ? 'Tageslimit erreicht, morgen geht es wieder.' : `Gemini ${res.status}`);
     err.status = res.status === 429 ? 429 : res.status >= 500 ? 503 : 502;
@@ -109,22 +132,25 @@ export function cleanErrors(list, text) {
   ).map(f => ({ falsch: f.falsch.trim(), richtig: f.richtig.trim(), thema: f.thema, erklaerung: String(f.erklaerung || '').trim().slice(0, 200) }));
 }
 
-export async function hear(bytes, mime, key, fetchFn = fetch) {
+export async function hear(bytes, mime, key, fetchFn = fetch, end = Infinity) {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return gemini([MODEL_HEAR, 'gemini-flash-latest'], [{ text: HEAR }, { inline_data: { mime_type: mime, data: btoa(bin) } }], key, fetchFn);
+  const text = await gemini([MODEL_HEAR, 'gemini-flash-latest'], [{ text: HEAR }, { inline_data: { mime_type: mime, data: btoa(bin) } }], key, fetchFn, {}, end);
+  // Invisible joiners from the model would hide a wrong part from cleanErrors.
+  return text.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/[ \t]+/g, ' ');
 }
 
-export async function judge(text, key, fetchFn = fetch) {
+export async function judge(text, key, fetchFn = fetch, end = Infinity) {
   if (!text) return [];
   const raw = await gemini(MODEL_JUDGE, [{ text: judgePrompt(text) }], key, fetchFn,
-    { responseMimeType: 'application/json', responseSchema: SCHEMA, thinkingConfig: { thinkingLevel: 'low' } });
+    { responseMimeType: 'application/json', responseSchema: SCHEMA }, end);
   let parsed; try { parsed = JSON.parse(raw); } catch (_) { parsed = { fehler: [] }; }
   return cleanErrors(parsed.fehler, text);
 }
 
 export async function analyse(bytes, mime, key, fetchFn = fetch) {
-  const transkript = await hear(bytes, mime, key, fetchFn);
-  const fehler = await judge(transkript, key, fetchFn);
+  const end = Date.now() + TOTAL_MS;
+  const transkript = await hear(bytes, mime, key, fetchFn, end);
+  const fehler = await judge(transkript, key, fetchFn, end);
   return { transkript, fehler };
 }
