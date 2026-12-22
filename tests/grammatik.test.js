@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@1';
-import { cleanErrors, judge, analyse, fileOk, THEMEN, MODEL_JUDGE } from '../supabase/functions/grammatik/lib.js';
+import { cleanSteps, steps, cleanErrors, judge, analyse, fileOk, THEMEN, MODEL_JUDGE } from '../supabase/functions/grammatik/lib.js';
 import { TOPICS } from '../js/content/wissen.js';
 import * as G from '../js/grammatik.js';
 import * as S from '../js/store.js';
@@ -187,4 +187,36 @@ Deno.test('no verdict from the server changes nothing', () => {
 
 Deno.test('the context keeps whole words around the error', () => {
   assertEquals(GU.context('Gestern war ich lange mit den Kunde essen im Lokal.', 'mit den Kunde', 10), 'lange mit den Kunde essen im');
+});
+
+const REDE = 'Also, Gemeinschaft ist mir wichtig. Zum Beispiel hat mein Hauskreis mich angerufen!';
+
+Deno.test('steps: only a quote that was really said proves a step, invented ones are unsure', () => {
+  const raw = { schritte: [{ nr: 0, status: 'da', beleg: 'gemeinschaft ist mir "wichtig"' }, { nr: 1, status: 'da', beleg: 'weil man voneinander lernt' }, { nr: 2, status: 'kurz', beleg: 'Zum Beispiel, hat mein Hauskreis' }, { nr: 3, status: 'fehlt', beleg: 'egal' }], tipp: 'Sag auch den Grund.' };
+  const r = cleanSteps(raw, REDE, 4);
+  assertEquals(r.schritte.map(s => s.status), ['da', 'unklar', 'kurz', 'fehlt']);
+  assertEquals([r.schritte[0].beleg, r.schritte[3].beleg, r.tipp], ['gemeinschaft ist mir wichtig', '', 'Sag auch den Grund.']);
+  assertEquals(cleanSteps({ ...raw, tipp: '<img src=x>' }, REDE, 4).tipp, '');
+  assertEquals(cleanSteps({ ...raw, tipp: 'Sprich flüssiger.' }, REDE, 1).tipp, '');   // all said: no invented advice
+  assertEquals(cleanSteps({ schritte: [{ nr: 0, status: 'da', beleg: 'ein' }] }, REDE, 1), null);   // part of a word is no quote
+  for (const x of [null, {}, { schritte: 'x' }, { schritte: [null] }]) assertEquals(cleanSteps(x, REDE, 4), null);
+});
+
+Deno.test('steps: nothing to check asks nobody, a broken answer is no result', async () => {
+  let n = 0;
+  const fake = answer => () => { n++; return Promise.resolve(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: answer }] } }] }))); };
+  assertEquals([await steps('', 'f', ['a'], 'k', fake('{}')), await steps(REDE, 'f', [], 'k', fake('{}')), n], [null, null, 0]);
+  assertEquals(await steps(REDE, 'f', ['a'], 'k', fake('kein json')), null);
+  assertEquals((await steps(REDE, 'f', ['a'], 'k', fake('{"schritte":[{"nr":0,"status":"fehlt","beleg":""}],"tipp":"x"}'))).schritte, [{ status: 'fehlt', beleg: '' }]);
+});
+
+Deno.test('checkGrammar sends the question and steps and hands back what was found', async () => {
+  let k = { ...O.emptyKonto(), access: 'tok', refresh: 'r', expiresAt: Date.now() + 3600e3 }, body;
+  const box = { get: () => k, set: x => { k = x; } }, faden = { schritte: [{ status: 'da', beleg: 'x' }], tipp: '' };
+  const fake = (url, init) => {
+    if (url.endsWith('pruefen')) body = JSON.parse(init.body);
+    return Promise.resolve(new Response(JSON.stringify({ upload: 'https://up.example/x', file: { name: 'files/a' }, transkript: REDE, fehler: [], faden })));
+  };
+  const r = await O.checkGrammar(box, new Blob([new Uint8Array(2000)]), fake, () => {}, { frage: 'Warum?', schritte: ['Punkt'] });
+  assertEquals([body, r.faden], [{ text: REDE, frage: 'Warum?', schritte: ['Punkt'] }, faden]);
 });

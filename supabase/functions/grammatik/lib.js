@@ -179,6 +179,65 @@ export async function judge(text, key, fetchFn = fetch, end = Infinity) {
   return cleanErrors(parsed.fehler, text);
 }
 
+/* ---------- the four steps of a talk ---------- */
+
+// Its own call next to the grammar one, so the grammar check stays as it was tested, and on the small
+// model, which has the biggest free daily limit. Finding a said thing is easier than judging grammar.
+export const MODEL_STEPS = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
+
+const stepsPrompt = (text, frage, schritte) => `Ein Deutschlerner übt, strukturiert zu sprechen. Er hat diese Frage frei beantwortet:
+"${frage}"
+
+Seine Antwort sollte diese Schritte enthalten:
+${schritte.map((s, nr) => `${nr}: ${s}`).join('\n')}
+
+Transkript seiner Antwort (gesprochen, mit Grammatikfehlern und Neuanfängen, die sind hier egal):
+"""${text}"""
+
+Prüfe jeden Schritt einzeln. Es zählt der Inhalt. Die Reihenfolge ist egal, und er muss den Namen des Schritts nicht sagen.
+- "beleg": die Stelle aus dem Transkript, die diesen Schritt am besten zeigt, WÖRTLICH kopiert, 3 bis 20 Wörter. Leer, wenn es keine gibt.
+- "status": "da" = der Schritt ist inhaltlich beantwortet, ein klarer Satz reicht. "kurz" = nur angedeutet, wenige Wörter ohne Inhalt. "fehlt" = im Transkript steht nichts dazu.
+- Eine Stelle darf nur dann zwei Schritte belegen, wenn sie wirklich beide beantwortet.
+- Verlangt ein Schritt ein Beispiel, dann ist ein konkreter Fall nötig. Wiederholt ein Schritt die Antwort vom Anfang, dann muss sie am Ende noch einmal kommen.
+- Ankündigungen ("ich erkläre jetzt, warum") sind noch kein Inhalt.
+"tipp": EIN Satz in einfachem Deutsch, höchstens 20 Wörter, per Du: was er beim nächsten Versuch als Wichtigstes besser macht. Fehlt ein Schritt, geht es um den ersten fehlenden. Nur über den Aufbau, nicht über Grammatik.`;
+
+const STEPS_SCHEMA = {
+  type: 'object', required: ['schritte', 'tipp'],
+  properties: {
+    schritte: { type: 'array', items: { type: 'object', required: ['nr', 'beleg', 'status'], properties: {
+      nr: { type: 'integer' }, beleg: { type: 'string' }, status: { type: 'string', enum: ['da', 'kurz', 'fehlt'] } } } },
+    tipp: { type: 'string' },
+  },
+};
+
+const plain = x => ` ${(String(x || '').toLowerCase().match(/[a-zäöüß0-9]+/g) || []).join(' ')} `;
+
+// A step only counts as said with a quote that really is in the transcript. Without one the app says
+// that it is not sure, instead of praising or blaming for something invented. null = no usable answer.
+export function cleanSteps(raw, text, n) {
+  const said = plain(text);
+  const list = Array.from({ length: n }, (_, nr) => {
+    const x = (Array.isArray(raw?.schritte) ? raw.schritte : []).find(s => s?.nr === nr);
+    if (x?.status === 'fehlt') return { status: 'fehlt', beleg: '' };
+    const beleg = String(x?.beleg || '').replace(/[<>&"„“]/g, '').trim();
+    const ok = ['da', 'kurz'].includes(x?.status) && plain(beleg).trim() && said.includes(plain(beleg));
+    return ok ? { status: x.status, beleg: beleg.slice(0, 200) } : { status: 'unklar', beleg: '' };
+  });
+  if (list.every(s => s.status === 'unklar')) return null;
+  // Nothing missing: the model then invents advice ("sprich flüssiger") that it cannot know from a text.
+  const tipp = list.every(s => s.status === 'da') ? '' : clean(raw.tipp).slice(0, 200);
+  return { schritte: list, tipp };
+}
+
+export async function steps(text, frage, schritte, key, fetchFn = fetch, end = Infinity, models = MODEL_STEPS) {
+  if (!text || !schritte.length) return null;
+  const raw = await gemini(models, [{ text: stepsPrompt(text, frage, schritte) }], key, fetchFn,
+    { responseMimeType: 'application/json', responseSchema: STEPS_SCHEMA }, end);
+  let parsed; try { parsed = JSON.parse(raw); } catch (_) { return null; }
+  return cleanSteps(parsed, text, schritte.length);
+}
+
 /* ---------- exercises from the errors ---------- */
 
 export const MAX_FEHLER = 6;          // errors per request, 3 sentences each

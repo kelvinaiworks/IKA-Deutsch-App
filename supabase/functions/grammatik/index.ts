@@ -2,11 +2,11 @@
 // and the recording itself goes from the app straight to Google (lib.js: startUpload):
 // ?schritt=start   { size, mime }   -> { upload }      one-time upload link at Google
 // ?schritt=hoeren  { datei, mime }  -> { transkript }  datei = 'files/...' from Google's upload answer
-// ?schritt=pruefen { text }         -> { fehler }
+// ?schritt=pruefen { text, frage, schritte } -> { fehler, faden }  faden: which steps of the format were said, or null
 // ?schritt=ueben   { fehler }       -> { liste }       per error { echt, uebungen }
 // Only signed-in users get through: Supabase checks the token before this code runs (verify_jwt), and the check below lets only accounts with the AI mark in.
 // The Gemini key is the secret GEMINI_KEY, set in the dashboard. Recordings are not stored.
-import { startUpload, hear, judge, budget, deleteFile, fileOk, exercises, MAX_BYTES, MAX_FEHLER } from './lib.js';
+import { startUpload, hear, judge, steps, budget, deleteFile, fileOk, exercises, MAX_BYTES, MAX_FEHLER } from './lib.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -36,8 +36,15 @@ Deno.serve(async req => {
   const schritt = new URL(req.url).searchParams.get('schritt');
   try {
     if (schritt === 'pruefen') {
-      const text = String((await req.json().catch(() => ({}))).text || '').slice(0, 6000);
-      return answer(200, { fehler: await judge(text, key, fetch, budget()) });
+      const body = await req.json().catch(() => ({}));
+      const text = String(body.text || '').slice(0, 6000), end = budget();
+      const schritte = (Array.isArray(body.schritte) ? body.schritte : []).slice(0, 6).map((x: unknown) => String(x).slice(0, 200));
+      // Both at the same time. Without the steps the app lets the person tick them, so their failure is no error.
+      const [fehler, faden] = await Promise.all([
+        judge(text, key, fetch, end),
+        steps(text, String(body.frage || '').slice(0, 300), schritte, key, fetch, end).catch(() => null),
+      ]);
+      return answer(200, { fehler, faden });
     }
     const body = await req.json().catch(() => ({}));
     if (schritt === 'ueben') {

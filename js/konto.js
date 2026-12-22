@@ -117,7 +117,8 @@ async function call(box, method, path, opts = {}, fetchFn = fetch) {
 // Two requests (write down, then judge), because Safari gives up on one request after about 60 s.
 // A request that fails without an answer is tried once more. step(name) tells the screen what runs.
 export const MAX_UPLOAD = 8 * 1024 * 1024;   // same as MAX_BYTES on the server
-export async function checkGrammar(box, blob, fetchFn = fetch, step = () => {}) {
+// faden: { frage, schritte }, the question and the steps the talk should have. The answer then says which were there.
+export async function checkGrammar(box, blob, fetchFn = fetch, step = () => {}, faden = {}) {
   // Without an answer the message says where and when it broke off, so that a screenshot shows the cause.
   let n = 0, t0 = Date.now();
   const where = r => ` (Schritt ${n}, nach ${Math.round((Date.now() - t0) / 1000)} s${r.net ? `: ${r.net}` : ''})`;
@@ -139,9 +140,9 @@ export async function checkGrammar(box, blob, fetchFn = fetch, step = () => {}) 
   const a = await twice('/functions/v1/grammatik?schritt=hoeren', { body: { datei, mime } });
   if (!a.ok || typeof a.data?.transkript !== 'string') return fail(a);
   step('pruefen');
-  const b = await twice('/functions/v1/grammatik?schritt=pruefen', { body: { text: a.data.transkript } });
+  const b = await twice('/functions/v1/grammatik?schritt=pruefen', { body: { text: a.data.transkript, ...faden } });
   if (!b.ok || !Array.isArray(b.data?.fehler)) return { ...fail(b), transkript: a.data.transkript };
-  return { ok: true, transkript: a.data.transkript, fehler: b.data.fehler };
+  return { ok: true, transkript: a.data.transkript, fehler: b.data.fehler, ...(b.data.faden ? { faden: b.data.faden } : {}) };
 }
 
 // Second look at the errors plus new sentences for the real ones. Answer: one entry per error.

@@ -720,7 +720,7 @@ function kontoSeite() {
 
 // What a user agrees to. Google's terms (ai.google.dev/gemini-api/terms, read 22.12.2026): outside the
 // EEA, Switzerland and the UK free use may improve Google's products, and users must be 18.
-const KI_TEXT = `<p class="small">Mit deinem Ja geht deine Aufnahme nach dem Sprechen an die KI Gemini von Google. Sie schreibt den Text ab, sucht Fehler und schreibt Übungen dazu.</p>
+const KI_TEXT = `<p class="small">Mit deinem Ja geht deine Aufnahme nach dem Sprechen an die KI Gemini von Google. Sie schreibt den Text ab, sucht Fehler, prüft deine vier Schritte und schreibt Übungen dazu.</p>
   <p class="small">Die App löscht die Aufnahme bei Google gleich nach dem Abschreiben. Google kann Daten trotzdem eine Zeit lang speichern und sie außerhalb der EU auch zum Verbessern seiner Produkte nutzen.</p>
   <p class="small mute">Sag nichts Geheimes. Nur ab 18 Jahren. Du kannst das jederzeit im Konto ausschalten.</p>`;
 
@@ -1805,7 +1805,7 @@ function talkCard() {
 }
 
 // One recording. A summary has two of them (talk.tries keeps the results).
-const freshTake = () => ({ phase: 'intro', ahm: 0, heard: false, text: '', frames: [], srError: null, audioUrl: null, audioBlob: null, gram: null, result: null, haken: [false, false, false, false], faden: null });
+const freshTake = () => ({ phase: 'intro', ahm: 0, heard: false, text: '', frames: [], srError: null, audioUrl: null, audioBlob: null, gram: null, result: null, haken: [false, false, false, false], selbst: false, faden: null });
 
 function newTalk(fromRound, bossTopic = null, length = null) {
   const sp = state.progress.speak || P.emptySpeak();
@@ -1940,15 +1940,19 @@ function finishTalk() {
 // The recording goes to the server (supabase/functions/grammatik): Gemini writes down exactly what
 // was said and finds the grammar errors. Each checked talk counts into progress.grammatik.
 // This is the only place that sends a recording away, so the consent is checked here.
+const fuerKi = t => ({ frage: t.topic.text, schritte: schritte(t.topic, t.format).map(([name, hint]) => t.format === 'drei' ? hint : `${name} ${hint}`) });
+
 async function checkTalk(t) {
   if (!O.kiFrei(konto) || !GR.kiErlaubt(state.settings)) return;
   if (!t.audioBlob || t.gram?.loading) return;
   t.gram = { loading: true };
   if (talk === t && screen === 'sprechen') render();
-  const r = await O.checkGrammar(box, t.audioBlob, fetch, s => { t.gram = { loading: s }; if (talk === t && screen === 'sprechen') render(); });
+  const r = await O.checkGrammar(box, t.audioBlob, fetch, s => { t.gram = { loading: s }; if (talk === t && screen === 'sprechen') render(); }, fuerKi(t));
   if (!r.ok) t.gram = { error: r.error };
   else {
-    t.gram = { transkript: r.transkript, fehler: r.fehler };
+    t.gram = { transkript: r.transkript, fehler: r.fehler, faden: r.faden };
+    // The AI ticks first. What the person ticked by hand stays.
+    if (r.faden && !t.faden && !t.selbst) t.haken = r.faden.schritte.map(s => s.status === 'da' || s.status === 'kurz');
     commit({ ...state, progress: { ...state.progress, grammatik: GR.recordCheck(state.progress.grammatik, { date: today(), topic: t.topic.id || 'boss', transkript: r.transkript, fehler: r.fehler }) } });
     autoSync();
   }
@@ -2051,7 +2055,7 @@ function summaryResult(t, r, back) {
       <div><b>${ahmText(r)}</b><span>ähm (getippt)</span></div>
       <div><b>${r.wpm || '?'}</b><span>Wörter pro Minute</span></div>
     </div></div>
-    <div class="card tipcard"><b class="small">Beim zweiten Versuch</b><p>${P.nextFocus(r, t.length)}</p></div>
+    ${t.gram?.faden?.tipp ? '' : `<div class="card tipcard"><b class="small">Beim zweiten Versuch</b><p>${P.nextFocus(r, t.length)}</p></div>`}
     <button class="btn lemon-btn" data-action="talkAgain">Zweiter Versuch</button>`}
     ${r.transcript ? `<div class="card">
       <b class="small">Füllwörter</b><p>${fill || 'Keine erkannt.'}</p>
@@ -2123,19 +2127,25 @@ const startKnoepfe = `<button class="btn" data-action="talkPrep">Vorbereiten, 1 
 
 const fehlt = (t, haken) => { const i = haken.findIndex(x => !x); return i < 0 ? '' : schritte(t.topic, t.format)[i][1]; };
 
+const KI_STATUS = { da: 'da', kurz: 'nur kurz', fehlt: 'fehlt', unklar: 'nicht sicher' };
+
 // After the recording: tick what was said. It decides about help and length.
 function fadenErgebnis(t) {
   if (t.result.seconds < 20) return '';
-  const f = t.faden, namen = schritte(t.topic, t.format);
+  const f = t.faden, namen = schritte(t.topic, t.format), ki = t.gram?.faden;
+  const beleg = i => { const s = ki?.schritte[i]; return s ? `<small class="beleg"><em class="${s.status}">${KI_STATUS[s.status]}</em>${s.beleg ? ` „${O.esc(s.beleg)}“` : ''}</small>` : ''; };
+  const tipp = ki?.tipp ? `<p class="small"><b>Tipp:</b> ${O.esc(ki.tipp)}</p>` : '';
   if (f) return `<div class="card ${f.stufeNeu || f.unlockedNow ? 'deep' : ''}">
     <h2>${f.alle ? 'Alle vier Schritte sind da!' : `${t.haken.filter(Boolean).length} von 4 Schritten`}</h2>
     ${f.unlockedNow ? `<p><b class="lemon">Neue Länge frei: ${f.unlockedNow} Sekunden</b></p>` : ''}
     ${f.stufeNeu ? `<p><b class="lemon">Hilfe-Stufe ${f.stufeNeu}:</b> Bei ${FORMATE[t.format].name} siehst du jetzt ${STUFE_TEXT[f.stufeNeu]}.</p>` : ''}
-    ${f.alle ? (f.stufeNeu || f.unlockedNow ? '' : `<p class="small mute">${P.stufe(state.progress.speak, t.format) < P.STUFEN ? 'Stark. Noch einmal so, dann wird die Hilfe weniger.' : 'Stark. Du brauchst keine Hilfe mehr.'}</p>`) : `<p class="small">Beim nächsten Mal nicht vergessen: <b>${fehlt(t, t.haken)}</b></p>`}</div>`;
+    ${f.alle ? (f.stufeNeu || f.unlockedNow ? '' : `<p class="small mute">${P.stufe(state.progress.speak, t.format) < P.STUFEN ? 'Stark. Noch einmal so, dann wird die Hilfe weniger.' : 'Stark. Du brauchst keine Hilfe mehr.'}</p>`) : `<p class="small">Beim nächsten Mal nicht vergessen: <b>${fehlt(t, t.haken)}</b></p>`}
+    ${tipp}${ki ? `<details><summary class="linkbtn">Was die KI gehört hat</summary>${namen.map(([name, hint], i) => `<p class="small"><b>${t.format === 'drei' ? hint : name}</b>${beleg(i)}</p>`).join('')}</details>` : ''}</div>`;
   return `<div class="card"><h2>Welche Schritte hast du gesagt?</h2>
-    <p class="small mute">Sei ehrlich zu dir. Tipp an, was wirklich da war.</p>
-    ${namen.map(([name, hint], i) => `<button class="haken" role="checkbox" aria-checked="${t.haken[i]}" data-haken="${i}"><i aria-hidden="true">${t.haken[i] ? '✓' : ''}</i><span>${t.format === 'drei' ? '' : `<small>${name}</small>`}<b>${hint}</b></span></button>`).join('')}
-    <button class="btn" data-action="fadenSave">Speichern</button></div>`;
+    <p class="small mute" role="status">${ki ? 'Die KI hat vorgehakt. Stimmt etwas nicht, tipp es an.' : t.gram?.loading ? 'Die KI hört gerade zu und hakt gleich für dich vor ...' : 'Sei ehrlich zu dir. Tipp an, was wirklich da war.'}</p>
+    ${namen.map(([name, hint], i) => `<button class="haken" role="checkbox" aria-checked="${t.haken[i]}" data-haken="${i}"><i aria-hidden="true">${t.haken[i] ? '✓' : ''}</i><span>${t.format === 'drei' ? '' : `<small>${name}</small>`}<b>${hint}</b>${beleg(i)}</span></button>`).join('')}
+    ${tipp}
+    <button class="btn" data-action="fadenSave">${ki ? 'Stimmt, speichern' : 'Speichern'}</button></div>`;
 }
 
 // The question with the steps of its format, before the recording.
@@ -2163,7 +2173,7 @@ function sprechen() {
     <h1>${versuch === 1 ? 'Deine Frage zum Text' : 'Und jetzt nochmal'}</h1>
     <p class="mute small">Gelesen: ${t.topic.titel}</p>
     ${fadenCard(t)}
-    ${versuch === 2 ? `<div class="card tipcard"><b class="small">Darauf achtest du jetzt</b><p>${t.fehlte ? `Sag diesmal auch: ${t.fehlte}` : P.nextFocus(t.tries[0], t.length)}</p></div>` : ''}
+    ${versuch === 2 ? `<div class="card tipcard"><b class="small">Darauf achtest du jetzt</b><p>${t.kiTipp ? O.esc(t.kiTipp) : t.fehlte ? `Sag diesmal auch: ${t.fehlte}` : P.nextFocus(t.tries[0], t.length)}</p></div>` : ''}
     <div class="card"><b class="small">Bau zwei oder drei davon ein</b>
       <div class="terms">${t.topic.begriffe.map(b => `<span class="term ${t.tries[0]?.used.includes(b.wort) ? 'on' : ''}">${t.tries[0]?.used.includes(b.wort) ? '✓ ' : ''}${b.wort}</span>`).join('')}</div></div>
     ${versuch === 1 ? laengen(t) + startKnoepfe : `<button class="btn" data-action="talkRec">Zweiten Versuch starten</button>
@@ -2369,8 +2379,8 @@ const actions = {
     if (!talk.topic.begriffe) { const { topic, skip, format, length, worte, mehr } = talk; startTalk(talk.fromRound, talk.boss ? topic : null, talk.length); Object.assign(talk, { topic, skip, format, length, worte, mehr }); render(); return; }
     // After the second try a new pair starts.
     if (talk.audioUrl) URL.revokeObjectURL(talk.audioUrl);
-    const fehlte = talk.tries.length === 1 && talk.faden ? fehlt(talk, talk.haken) : '';
-    Object.assign(talk, freshTake(), { fehlte }, talk.tries.length >= 2 ? { tries: [] } : {});
+    const fehlte = talk.tries.length === 1 && talk.faden ? fehlt(talk, talk.haken) : '', kiTipp = talk.tries.length === 1 ? talk.gram?.faden?.tipp || '' : '';
+    Object.assign(talk, freshTake(), { fehlte, kiTipp }, talk.tries.length >= 2 ? { tries: [] } : {});
     render(); window.scrollTo(0, 0);
   },
   readStart() { startRead(!!state.current); },
@@ -2675,7 +2685,7 @@ $app.addEventListener('click', e => {
   else if (el.dataset.themeSet) { window.appTheme?.set(el.dataset.themeSet); render(); }
   else if (el.dataset.mode) { setReadMode(el.dataset.mode); render(); }
   else if (el.dataset.format) { if (talk.format !== el.dataset.format) talk.worte = ['', '', '', '']; talk.format = el.dataset.format; render(); }
-  else if (el.dataset.haken) { const i = Number(el.dataset.haken); talk.haken[i] = !talk.haken[i]; render(); $app.querySelector(`[data-haken="${i}"]`)?.focus({ preventScroll: true }); }
+  else if (el.dataset.haken) { const i = Number(el.dataset.haken); talk.haken[i] = !talk.haken[i]; talk.selbst = true; render(); $app.querySelector(`[data-haken="${i}"]`)?.focus({ preventScroll: true }); }
   else if (el.dataset.len) { talk.length = Number(el.dataset.len); render(); }
   else if (el.dataset.ans) { const [q, o] = el.dataset.ans.split('-').map(Number); lese.answers[q] = o; render(); }
   else actions[el.dataset.action]?.();
