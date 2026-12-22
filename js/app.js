@@ -3,6 +3,7 @@ import * as S from './store.js';
 import * as G from './game.js';
 import { VERSION } from './version.js';
 import * as Y from './sync.js';
+import * as O from './konto.js';
 import * as D from './drill.js';
 import * as C from './cards.js';
 import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
@@ -32,6 +33,11 @@ let reloadWhenHome = false;
 let persisted = null; // answer of navigator.storage.persist(), shown in settings
 let sync = Y.loadSync();
 let syncing = false;
+let konto = O.loadKonto();
+if (!konto.device) { konto = { ...konto, device: crypto.randomUUID() }; O.saveKonto(konto); }
+const box = { get: () => konto, set: k => { konto = k; O.saveKonto(k); } };
+let kontoBusy = false, kontoTimer = null, kontoMsg = '';
+let wahl = null;       // two different learning states, the user has to pick one
 let topicId = null;    // open explanation topic
 let lese = null;       // the reading check in progress
 let scroller = null;   // the teleprompter in progress
@@ -47,12 +53,13 @@ const ROOT = { home: 1, alle: 1, fortschritt: 1 };
 // How the way back is called: on the button at the top, and on the button at the end of a screen.
 const NAMES = {
   home: ['Start', 'Zum Start'], alle: ['Üben', 'Zurück zu Üben'], fortschritt: ['Stand', 'Zurück zum Stand'], runde: ['Runde', 'Zurück zur Runde'],
+  einstellungen: ['Einstellungen', 'Zu den Einstellungen'], konto: ['Konto', 'Zum Konto'],
   schwach: ['Schwachstellen', 'Zu den Schwachstellen'], karte: ['Karte', 'Zur Karte'], synonyme: ['Synonyme', 'Zu den Synonymen'], esel: ['Eselsbrücken', 'Zu den Eselsbrücken'], artikel: ['Artikel', 'Zu den Artikeln'],
   wissen: ['Erklärungen', 'Zu den Erklärungen'], thema: ['Erklärung', 'Zur Erklärung'], ueben: ['Übung', 'Zurück zur Übung'], skala: ['Lesetempo', 'Zum Lesetempo'],
   lesen: ['Lesen', 'Zurück zum Lesen'], karten: ['Lernkarten', 'Zu den Lernkarten'], sprechen: ['Sprechen', 'Zurück zum Sprechen'],
 };
 let trail = [];         // the screens you came through (trail.js)
-const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, schwach: 1, karte: 1, synonyme: 1, esel: 1, artikel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
+const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, einstellungen: 1, konto: 1, schwach: 1, karte: 1, synonyme: 1, esel: 1, artikel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
 const prev = () => previous(trail, alive, state.current ? 'runde' : root);
 const backBtn = (action = 'back') => `<button class="icon-btn" data-action="${action}">‹ ${NAMES[prev()][0]}</button>`;
 // Only where nothing is running: inside an exercise the bar would be a way to lose the place by accident.
@@ -64,10 +71,69 @@ const today = () => localDate();
 function commit(next) {
   state = next; S.save(state);
   if (!sync.dirty) { sync = { ...sync, dirty: true }; Y.saveSync(sync); }
+  if (!konto.dirty) box.set({ ...konto, dirty: true });
+  // Many small changes in a row become one upload.
+  if (O.signedIn(konto)) { clearTimeout(kontoTimer); kontoTimer = setTimeout(kontoSync, 20000); }
+}
+
+// Replaces the state on this device with the one from the account.
+function takeOver(next, rev) {
+  state = next; S.save(state); D.clearDrill(); drill = null; lese = null; talk = null; flash = null;
+  if (!sync.dirty) { sync = { ...sync, dirty: true }; Y.saveSync(sync); }
+  box.set({ ...konto, owner: konto.userId, rev, dirty: false, lastPush: Date.now(), lastError: null });
+}
+
+// Keeps device and account the same. Without internet nothing is lost, the next call catches up.
+async function kontoSync() {
+  if (!O.signedIn(konto) || konto.owner !== konto.userId || kontoBusy || wahl) return;
+  kontoBusy = true; clearTimeout(kontoTimer);
+  const user = konto.userId;
+  const same = () => O.signedIn(konto) && konto.userId === user;
+  try {
+    if (konto.dirty) {
+      box.set({ ...konto, dirty: false });   // changes made while sending set it again
+      const r = await O.push(box, state);
+      if (!same()) { if (!r.ok) box.set({ ...konto, dirty: true }); return; }
+      if (r.ok) box.set({ ...konto, rev: r.rev, lastPush: Date.now(), lastError: null });
+      else {
+        box.set({ ...konto, dirty: true, lastError: r.conflict ? null : r.error });
+        if (r.conflict) wahl = r.conflict;
+      }
+    } else {
+      const seen = await O.fetchRev(box);
+      // Only on quiet screens, never under a running exercise.
+      const quiet = () => same() && !konto.dirty && !state.current && ['home', 'einstellungen', 'konto'].includes(screen);
+      if (seen.ok && seen.rev > konto.rev && quiet()) {
+        const there = await O.fetchStand(box);
+        if (there.ok && there.state && quiet()) { takeOver(there.state, there.rev); toast('Stand aus deinem Konto geladen'); if (screen === 'home') render(); }
+      } else if (seen.ok && same()) box.set({ ...konto, lastError: null });
+    }
+  } finally { kontoBusy = false; }
+  if (screen === 'einstellungen' && !document.activeElement?.matches('input')) render();
+  if (screen === 'konto' && (O.signedIn(konto) && konto.name || wahl)) render();
+  if (wahl && screen === 'home') show('konto');
+}
+
+// After the code was right: name, then bring the two learning states together.
+async function kontoStart() {
+  const n = await O.fetchName(box);
+  if (n.ok) box.set({ ...konto, name: n.name });
+  const there = await O.fetchStand(box);
+  if (!there.ok || !n.ok) { kontoMsg = there.error || n.error; render(); return; }
+  const what = O.afterSignIn(state, there, konto);
+  // Another person's GitHub key must not receive this person's progress.
+  if (konto.owner && konto.owner !== konto.userId) { sync = Y.emptySync(); Y.saveSync(sync); }
+  if (what === 'laden') takeOver(there.state, there.rev);
+  else if (what === 'leer') { takeOver(S.emptyState(), 0); box.set({ ...konto, dirty: true }); }
+  else if (what === 'hochladen') box.set({ ...konto, owner: konto.userId, rev: there.rev, dirty: true });
+  else wahl = there;
+  kontoMsg = '';
+  render(); kontoSync();
 }
 
 // Sends the state to GitHub when something changed. Failures stay quiet and retry later.
 async function autoSync(force = false) {
+  if (!force) kontoSync();
   if (!sync.token || syncing || (!sync.dirty && !force)) return;
   syncing = true;
   const r = await Y.push(state, sync.token);
@@ -174,7 +240,7 @@ let painted = null;
 let way = 'fade', byTab = false;   // how the next screen comes in
 let slid = false;                  // the finger already moved the next screen in
 let lastBar = null;                // where the progress bar stood before
-const viewKey = () => [screen, drill?.view, drill?.run && drill.run.pos - (drill.ans ? 1 : 0), lese?.phase, talk?.phase, flash?.queue[0]?.front, flash?.queue.length, topicId, state.current?.index].join('|');
+const viewKey = () => [screen, drill?.view, drill?.run && drill.run.pos - (drill.ans ? 1 : 0), lese?.phase, talk?.phase, flash?.queue[0]?.front, flash?.queue.length, topicId, screen === 'konto' && kontoPhase(), state.current?.index].join('|');
 
 // For screen readers: says one short sentence instead of reading the whole page again.
 const say = text => { document.getElementById('say').textContent = text; };
@@ -182,7 +248,7 @@ const say = text => { document.getElementById('say').textContent = text; };
 const scrollAt = {};      // list screens keep their place
 let goingBack = false;    // set while a "‹" button is handled
 
-const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, artikel, schwach, fortschritt };
+const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, artikel, schwach, fortschritt, konto: kontoSeite };
 function render() {
   // Only new content fades in. An answer or a selection changes in place, without the page flashing.
   const key = viewKey();
@@ -286,7 +352,7 @@ function home() {
   return `
     <div class="bar"><span class="streakline">${ic('flame', `flame ${st.todayCounted ? 'lit' : ''}`)}<b>${st.streak} ${st.streak === 1 ? 'Tag' : 'Tage'}</b></span>
       <button class="icon-btn" data-go="einstellungen">Einstellungen</button></div>
-    <h1>${greeting()}, Kelvin.</h1>
+    <h1>${greeting()}${konto.name ? `, ${O.esc(konto.name)}` : ''}.</h1>
     <p class="mute">${t.seconds ? `Heute ${minText(t.seconds)} geübt. ` : ''}${st.todayCounted ? '<b class="ok">Der Tag zählt ✓</b>' : `Noch ${Math.ceil(st.todayMissingSeconds / 60)} Min, dann zählt der Tag.`}</p>
 
     <section class="card hero glas">
@@ -517,6 +583,53 @@ function ende() {
     <button class="btn" data-go="home">Zum Start</button>`;
 }
 
+const kontoPhase = () => O.signedIn(konto) ? (wahl ? 'wahl' : konto.owner !== konto.userId ? 'laden' : konto.name ? 'da' : 'name') : O.waitingFor(konto) ? 'code' : 'mail';
+const kontoStatus = () => wahl ? '<b>Zwei verschiedene Stände gefunden. Öffne dein Konto und wähle einen aus.</b>' : konto.lastError ? `<span class="skip">${konto.lastError}</span>` : konto.dirty ? 'Wird gleich gesichert.' : `<span class="ok">✓ gesichert${konto.lastPush ? ' ' + timeText(konto.lastPush) : ''}</span>`;
+const standText = s => { const t = S.totals(s); return `${t.days} ${t.days === 1 ? 'Tag' : 'Tage'} geübt · ${minText(t.seconds)} · ${s.cards.length} Karten`; };
+
+function kontoSeite() {
+  const p = kontoPhase(), msg = `<p class="small" role="alert">${kontoMsg}</p>`;
+  return `
+    <div class="bar">${backBtn()}<span></span></div>
+    ${{
+      mail: () => `<h1>Anmelden</h1>
+        <form class="card" data-form="kontoMail">
+          <p class="small mute">Du brauchst kein Passwort. Wir schicken dir einen Code per E-Mail.</p>
+          <label class="small" for="kMail"><b>Deine E-Mail</b></label>
+          <input class="search" id="kMail" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required>
+          ${msg}<button class="btn">Code schicken</button>
+        </form>
+        <p class="small mute">In deinem Konto liegt dein Lernstand. Tonaufnahmen bleiben immer auf diesem Gerät.</p>`,
+      code: () => `<h1>Code eingeben</h1>
+        <form class="card" data-form="kontoCode">
+          <p class="small">Wir haben einen Code an <b>${O.esc(O.waitingFor(konto))}</b> geschickt. Schau auch im Spam nach.</p>
+          <label class="small" for="kCode"><b>Code</b></label>
+          <input class="search" id="kCode" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
+          ${msg}<button class="btn">Anmelden</button>
+          <button type="button" class="btn ghost" data-action="kontoZurueck">Andere E-Mail oder neuer Code</button>
+        </form>`,
+      laden: () => `<h1>Einen Moment</h1><div class="card"><p>${kontoMsg || 'Dein Konto wird geladen.'}</p>
+        ${kontoMsg ? '<button class="btn" data-action="kontoNochmal">Noch mal versuchen</button>' : ''}</div>`,
+      wahl: () => `<h1>Welcher Stand gilt?</h1>
+        <p>Auf diesem Gerät und in deinem Konto liegt nicht derselbe Lernstand. <b>Der andere wird ersetzt.</b></p>
+        <div class="card"><h2>Dieses Gerät</h2><p class="small">${standText(state)}</p><button class="btn" data-action="kontoGeraet">Diesen behalten</button></div>
+        <div class="card"><h2>Dein Konto</h2><p class="small">${standText(wahl.state)}</p><button class="btn" data-action="kontoLaden">Diesen behalten</button></div>
+        <button class="btn ghost" data-action="export">Vorher Backup von diesem Gerät speichern</button>`,
+      name: () => `<h1>Wie heißt du?</h1>
+        <form class="card" data-form="kontoName">
+          <label class="small" for="kName"><b>Dein Name in der App</b></label>
+          <input class="search" id="kName" autocomplete="given-name" maxlength="30" required>
+          ${msg}<button class="btn">Speichern</button>
+        </form>`,
+      da: () => `<h1>Dein Konto</h1>
+        <div class="card"><h2>${O.esc(konto.name)}</h2><p class="small mute">${O.esc(konto.email)}</p><p class="small">${kontoStatus()}</p>
+          <button class="btn" data-action="kontoJetzt">Jetzt sichern</button>
+          <button class="btn ghost" data-action="kontoRaus">Abmelden</button></div>
+        <div class="card"><h2>Konto löschen</h2><p class="small mute">Löscht dein Konto und den Lernstand darin. Der Stand auf diesem Gerät bleibt.</p>
+          <button class="btn danger" data-action="kontoWeg">Konto löschen</button></div>`,
+    }[p]()}`;
+}
+
 function einstellungen() {
   return `
     <div class="bar">${backBtn()}<span></span></div>
@@ -526,6 +639,14 @@ function einstellungen() {
       <h2>Aussehen</h2>
       <p class="small mute">Auto richtet sich nach deinem iPhone.</p>
       <div class="times modus" role="group" aria-label="Aussehen wählen">${[['auto', 'Auto'], ['hell', 'Hell'], ['dunkel', 'Dunkel']].map(([id, name]) => `<button class="time" data-theme-set="${id}" aria-pressed="${window.appTheme?.get() === id}">${name}</button>`).join('')}</div>
+    </div>
+
+    <div class="card">
+      <h2>Konto</h2>
+      ${O.signedIn(konto) ? `<p class="small">Angemeldet als <b>${O.esc(konto.name || konto.email)}</b></p><p class="small">${kontoStatus()}</p>
+        <button class="btn ghost" data-go="konto">Konto öffnen</button>`
+      : `<p class="small mute">Mit einem Konto ist dein Lernstand gesichert und auf jedem Gerät da.</p>
+        <button class="btn" data-go="konto">Anmelden</button>`}
     </div>
 
     <div class="card">
@@ -561,7 +682,7 @@ function einstellungen() {
 
     <div class="card">
       <h2>Alles löschen</h2>
-      <p class="small mute">Löscht deinen ganzen Fortschritt auf diesem iPhone. Vorher besser ein Backup speichern.</p>
+      <p class="small mute">Löscht deinen ganzen Fortschritt auf diesem iPhone${O.signedIn(konto) ? ' und in deinem Konto' : ''}. Vorher besser ein Backup speichern.</p>
       <button class="btn danger" data-action="reset">Alles löschen</button>
     </div>
     <p class="small mute" style="text-align:center">Version ${VERSION}</p>`;
@@ -1992,7 +2113,7 @@ const actions = {
   },
   import() { document.getElementById('importIn').click(); },
   reset() {
-    if (!confirm('Wirklich alles löschen? Das kann nicht rückgängig gemacht werden.')) return;
+    if (!confirm(`Wirklich alles löschen${O.signedIn(konto) ? ', auch in deinem Konto' : ''}? Das kann nicht rückgängig gemacht werden.`)) return;
     commit(S.emptyState()); D.clearDrill();
     toast('Alles gelöscht');
     show('home');
@@ -2025,7 +2146,60 @@ const actions = {
     sync = Y.emptySync(); Y.saveSync(sync);
     render();
   },
+  kontoZurueck() { kontoMsg = ''; box.set({ ...konto, waiting: null }); render(); },
+  kontoNochmal() { kontoMsg = ''; render(); kontoStart(); },
+  kontoGeraet() { box.set({ ...konto, owner: konto.userId, rev: wahl.rev, dirty: true }); wahl = null; render(); kontoSync(); },
+  kontoLaden() { takeOver(wahl.state, wahl.rev); wahl = null; render(); toast('Stand aus deinem Konto geladen'); },
+  async kontoJetzt() { await kontoSync(); toast(konto.lastError || (konto.dirty ? 'Wird gerade gesichert' : 'Alles gesichert')); },
+  async kontoRaus() {
+    await kontoSync();
+    if (!confirm(konto.dirty ? 'Dein letzter Stand ist noch nicht im Konto gesichert. Er bleibt aber auf diesem Gerät. Trotzdem abmelden?' : 'Abmelden? Dein Stand bleibt auf diesem Gerät und im Konto.')) return;
+    const old = konto; clearTimeout(kontoTimer); box.set(O.signOut(konto)); wahl = null; render();
+    O.endSession({ get: () => old, set() {} });   // tells the server, the device is signed out either way
+  },
+  async kontoWeg() {
+    if (!confirm('Konto und den Lernstand darin wirklich löschen? Das kann nicht rückgängig gemacht werden.')) return;
+    const r = await O.deleteAccount(box);
+    if (!r.ok) { toast(r.error); return; }
+    clearTimeout(kontoTimer); wahl = null;
+    box.set({ ...O.emptyKonto(), device: konto.device });
+    render(); toast('Konto gelöscht');
+  },
 };
+
+const forms = {
+  async kontoMail() {
+    const email = O.cleanMail(document.getElementById('kMail').value);
+    const r = await O.sendCode(email);
+    kontoMsg = r.ok ? '' : r.error;
+    if (r.ok) box.set({ ...konto, waiting: { email, at: Date.now() }, lastError: null });
+    render();
+    if (r.ok) document.getElementById('kCode')?.focus(); else document.getElementById('kMail').value = email;
+  },
+  async kontoCode() {
+    const r = await O.verify(konto, O.waitingFor(konto), O.cleanCode(document.getElementById('kCode').value));
+    kontoMsg = r.ok ? '' : r.error;
+    if (r.ok) box.set(r.konto);
+    render();
+    if (r.ok) await kontoStart();
+  },
+  async kontoName() {
+    const name = O.cleanName(document.getElementById('kName').value);
+    if (!name) return;
+    const r = await O.saveName(box, name);
+    kontoMsg = r.ok ? '' : r.error;
+    if (r.ok) box.set({ ...konto, name });
+    render();
+    if (!r.ok && document.getElementById('kName')) document.getElementById('kName').value = name;
+  },
+};
+$app.addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('.btn');
+  if (btn.disabled) return;
+  btn.disabled = true;   // one tap, one mail
+  try { await forms[e.target.dataset.form]?.(); } finally { btn.disabled = false; }
+});
 
 $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
@@ -2199,7 +2373,10 @@ if (state.current && state.current.date !== today()) commit(S.endRound(state));
 // Mistakes from another device or an old backup become cards.
 { const cards = C.syncFromMistakes(state.cards, state.progress.mistakes, today()); if (cards !== state.cards) commit({ ...state, cards }); }
 
+// The app was closed while the code was being looked up, or right after it was typed in: go on there.
+if (O.waitingFor(konto) || (O.signedIn(konto) && konto.owner !== konto.userId)) screen = 'konto';
 render();
+if (O.signedIn(konto) && konto.owner !== konto.userId) kontoStart();
 autoSync(); // catch up on rounds that could not be sent last time
 window.addEventListener('online', () => autoSync());
 
