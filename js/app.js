@@ -4,6 +4,7 @@ import * as G from './game.js';
 import { VERSION } from './version.js';
 import * as Y from './sync.js';
 import * as O from './konto.js';
+import * as F from './freunde.js';
 import * as D from './drill.js';
 import * as C from './cards.js';
 import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
@@ -37,6 +38,9 @@ let konto = O.loadKonto();
 if (!konto.device) { konto = { ...konto, device: crypto.randomUUID() }; O.saveKonto(konto); }
 const box = { get: () => konto, set: k => { konto = k; O.saveKonto(k); } };
 let kontoBusy = false, kontoTimer = null, kontoMsg = '';
+let neuMail = '';      // an address without an account: ask for the invitation
+let einladung = null, freundMsg = '', freundId = '', freundeAt = 0;
+const APP_URL = location.origin + location.pathname;
 let wahl = null;       // two different learning states, the user has to pick one
 let topicId = null;    // open explanation topic
 let lese = null;       // the reading check in progress
@@ -53,17 +57,17 @@ const ROOT = { home: 1, alle: 1, fortschritt: 1 };
 // How the way back is called: on the button at the top, and on the button at the end of a screen.
 const NAMES = {
   home: ['Start', 'Zum Start'], alle: ['Üben', 'Zurück zu Üben'], fortschritt: ['Stand', 'Zurück zum Stand'], runde: ['Runde', 'Zurück zur Runde'],
-  einstellungen: ['Einstellungen', 'Zu den Einstellungen'], konto: ['Konto', 'Zum Konto'],
+  einstellungen: ['Einstellungen', 'Zu den Einstellungen'], konto: ['Konto', 'Zum Konto'], freunde: ['Freunde', 'Zu den Freunden'],
   schwach: ['Schwachstellen', 'Zu den Schwachstellen'], karte: ['Karte', 'Zur Karte'], synonyme: ['Synonyme', 'Zu den Synonymen'], esel: ['Eselsbrücken', 'Zu den Eselsbrücken'], artikel: ['Artikel', 'Zu den Artikeln'],
   wissen: ['Erklärungen', 'Zu den Erklärungen'], thema: ['Erklärung', 'Zur Erklärung'], ueben: ['Übung', 'Zurück zur Übung'], skala: ['Lesetempo', 'Zum Lesetempo'],
   lesen: ['Lesen', 'Zurück zum Lesen'], karten: ['Lernkarten', 'Zu den Lernkarten'], sprechen: ['Sprechen', 'Zurück zum Sprechen'],
 };
 let trail = [];         // the screens you came through (trail.js)
-const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, einstellungen: 1, konto: 1, schwach: 1, karte: 1, synonyme: 1, esel: 1, artikel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
+const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, einstellungen: 1, konto: 1, freunde: 1, schwach: 1, karte: 1, synonyme: 1, esel: 1, artikel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
 const prev = () => previous(trail, alive, state.current ? 'runde' : root);
 const backBtn = (action = 'back') => `<button class="icon-btn" data-action="${action}">‹ ${NAMES[prev()][0]}</button>`;
 // Only where nothing is running: inside an exercise the bar would be a way to lose the place by accident.
-const NAV_SCREENS = ['home', 'alle', 'fortschritt', 'schwach', 'karte', 'synonyme', 'esel', 'artikel', 'wissen', 'skala'];
+const NAV_SCREENS = ['home', 'alle', 'fortschritt', 'schwach', 'karte', 'synonyme', 'esel', 'artikel', 'wissen', 'skala', 'freunde', 'freund'];
 
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const today = () => localDate();
@@ -108,11 +112,40 @@ async function kontoSync() {
         if (there.ok && there.state && quiet()) { takeOver(there.state, there.rev); toast('Stand aus deinem Konto geladen'); if (screen === 'home') render(); }
       } else if (seen.ok && same()) box.set({ ...konto, lastError: null });
     }
+    if (same() && !wahl && !konto.lastError) await sendKarte();
   } finally { kontoBusy = false; }
   if (screen === 'einstellungen' && !document.activeElement?.matches('input')) render();
   if (screen === 'konto' && (O.signedIn(konto) && konto.name || wahl)) render();
   if (wahl && screen === 'home') show('konto');
 }
+
+// The card for friends goes out whenever something on it changed.
+const meineKarte = () => F.karte(state, today(), { geteilt: !!state.settings.teilen, schwach: weakSpots().map(w => w.title) });
+async function sendKarte() {
+  if (!konto.name) return { ok: true };
+  const user = konto.userId, k = meineKarte(), txt = JSON.stringify(k);
+  if (txt === konto.karte) return { ok: true };
+  const r = await O.saveKarte(box, k);
+  if (r.ok && konto.userId === user && O.signedIn(konto)) box.set({ ...konto, karte: txt });
+  return r;
+}
+
+const typing = () => !!document.activeElement?.matches('input');
+async function ladeFreunde(force = false) {
+  if (!O.signedIn(konto) || !konto.name || (!force && Date.now() - freundeAt < 60000)) return;
+  freundeAt = Date.now();
+  const user = konto.userId, r = await O.fetchFreunde(box);
+  if (!O.signedIn(konto) || konto.userId !== user) return;
+  if (r.ok) box.set({ ...konto, freunde: { liste: r.data, at: Date.now() } }); else freundeAt = 0;
+  freundMsg = r.ok ? '' : r.error;
+  if (['freunde', 'freund', 'home', 'fortschritt'].includes(screen) && !typing()) render();
+}
+async function ladeEinladung(neu = false) {
+  const r = await O.fetchInvite(box, neu);
+  if (r.ok) einladung = r.data; else freundMsg = r.error;
+  if (screen === 'freunde' && !typing()) render();
+}
+const anfragen = () => (konto.freunde?.liste || []).filter(f => f.art === 'anfrage');
 
 // After the code was right: name, then bring the two learning states together.
 async function kontoStart() {
@@ -133,7 +166,7 @@ async function kontoStart() {
 
 // Sends the state to GitHub when something changed. Failures stay quiet and retry later.
 async function autoSync(force = false) {
-  if (!force) kontoSync();
+  if (!force) { kontoSync(); ladeFreunde(); }
   if (!sync.token || syncing || (!sync.dirty && !force)) return;
   syncing = true;
   const r = await Y.push(state, sync.token);
@@ -224,6 +257,7 @@ function show(name) {
   if (ROOT[name]) root = name;
   trail = walk(trail, screen, name, byTab);
   screen = name;
+  if (name === 'freunde') { freundMsg = ''; ladeFreunde(true); ladeEinladung(); }
   clearInterval(tick);
   clearTimeout(autoNext);
   if (name === 'home' && !state.current) keepAwake(false);
@@ -248,7 +282,7 @@ const say = text => { document.getElementById('say').textContent = text; };
 const scrollAt = {};      // list screens keep their place
 let goingBack = false;    // set while a "‹" button is handled
 
-const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, artikel, schwach, fortschritt, konto: kontoSeite };
+const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, artikel, schwach, fortschritt, konto: kontoSeite, freunde: freundeSeite, freund: freundSeite, willkommen };
 function render() {
   // Only new content fades in. An answer or a selection changes in place, without the page flashing.
   const key = viewKey();
@@ -355,6 +389,7 @@ function home() {
     <h1>${greeting()}${konto.name ? `, ${O.esc(konto.name)}` : ''}.</h1>
     <p class="mute">${t.seconds ? `Heute ${minText(t.seconds)} geübt. ` : ''}${st.todayCounted ? '<b class="ok">Der Tag zählt ✓</b>' : `Noch ${Math.ceil(st.todayMissingSeconds / 60)} Min, dann zählt der Tag.`}</p>
 
+    ${anfragen().length && !c ? `<button class="card cardbtn" data-go="freunde"><b>${O.esc(anfragen()[0].name)} möchte dein Freund sein</b><br><span class="small mute">Tippen zum Ansehen</span>${ic('right', 'chev')}</button>` : ''}
     <section class="card hero glas">
       <span class="small mute">${h.top}</span>
       ${h.steps ? `<div class="daybar" aria-hidden="true">${h.steps.map((x, k) => `<i class="${x.done ? 'done' : k === h.now ? 'now' : ''}"></i>`).join('')}</div>` : ''}
@@ -426,6 +461,11 @@ function fortschritt() {
     <div class="bar"><span></span></div>
     <h1>Dein Stand</h1>
     ${statusCard()}
+    <button class="card cardbtn" data-go="freunde">
+      <h2 style="margin:0">Freunde</h2>
+      <span class="small mute">${anfragen().length ? `<b class="ok">${nPl(anfragen().length, 'neue Anfrage', 'neue Anfragen')}</b>` : 'Sehen, wie weit die anderen sind'}</span>
+      ${ic('right', 'chev')}
+    </button>
     ${speakCurves() || '<div class="card"><h2>Sprechen</h2><p class="small mute">Noch keine Aufnahme. Nach der ersten siehst du hier deine Füllwörter, Pausen und dein Tempo.</p><button class="btn" data-action="talkStart">Erste Aufnahme</button></div>'}
     <button class="card cardbtn" data-action="skala">
       <h2 style="margin:0">Lesetempo</h2>
@@ -583,7 +623,7 @@ function ende() {
     <button class="btn" data-go="home">Zum Start</button>`;
 }
 
-const kontoPhase = () => O.signedIn(konto) ? (wahl ? 'wahl' : konto.owner !== konto.userId ? 'laden' : konto.name ? 'da' : 'name') : O.waitingFor(konto) ? 'code' : 'mail';
+const kontoPhase = () => O.signedIn(konto) ? (wahl ? 'wahl' : konto.owner !== konto.userId ? 'laden' : konto.name ? 'da' : 'name') : O.waitingFor(konto) ? 'code' : neuMail ? 'einladung' : 'mail';
 const kontoStatus = () => wahl ? '<b>Zwei verschiedene Stände gefunden. Öffne dein Konto und wähle einen aus.</b>' : konto.lastError ? `<span class="skip">${konto.lastError}</span>` : konto.dirty ? 'Wird gleich gesichert.' : `<span class="ok">✓ gesichert${konto.lastPush ? ' ' + timeText(konto.lastPush) : ''}</span>`;
 const standText = s => { const t = S.totals(s); return `${t.days} ${t.days === 1 ? 'Tag' : 'Tage'} geübt · ${minText(t.seconds)} · ${s.cards.length} Karten`; };
 
@@ -600,6 +640,15 @@ function kontoSeite() {
           ${msg}<button class="btn">Code schicken</button>
         </form>
         <p class="small mute">In deinem Konto liegt dein Lernstand. Tonaufnahmen bleiben immer auf diesem Gerät.</p>`,
+      einladung: () => `<h1>Neues Konto</h1>
+        <form class="card" data-form="kontoEinladung">
+          <p class="small"><b>${O.esc(neuMail)}</b> hat noch kein Konto. Mit einem Einladungscode kannst du eins anlegen.</p>
+          <label class="small" for="kInvite"><b>Einladungscode</b></label>
+          <input class="search" id="kInvite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" value="${konto.invite ? F.showInvite(konto.invite) : ''}" placeholder="12345-ABCDE" required>
+          ${msg}<button class="btn">Konto anlegen</button>
+          <button type="button" class="btn ghost" data-action="kontoZurueck">Andere E-Mail</button>
+        </form>
+        ${datenschutz()}`,
       code: () => `<h1>Code eingeben</h1>
         <form class="card" data-form="kontoCode">
           <p class="small">Wir haben einen Code an <b>${O.esc(O.waitingFor(konto))}</b> geschickt. Schau auch im Spam nach.</p>
@@ -625,9 +674,90 @@ function kontoSeite() {
         <div class="card"><h2>${O.esc(konto.name)}</h2><p class="small mute">${O.esc(konto.email)}</p><p class="small">${kontoStatus()}</p>
           <button class="btn" data-action="kontoJetzt">Jetzt sichern</button>
           <button class="btn ghost" data-action="kontoRaus">Abmelden</button></div>
+        <div class="card"><h2>Was Freunde sehen</h2>
+          <p class="small">Immer: Name, Streak, Übungszeit, XP, Rang und Lernstand.</p>
+          <p class="small">Schwachstellen, Lesetempo und Füllwörter: <b>${state.settings.teilen ? 'sichtbar' : 'nicht sichtbar'}</b></p>
+          <button class="btn ghost" data-action="kontoTeilen" aria-pressed="${!!state.settings.teilen}">${state.settings.teilen ? 'Nicht mehr zeigen' : 'Auch zeigen'}</button></div>
+        ${datenschutz()}
         <div class="card"><h2>Konto löschen</h2><p class="small mute">Löscht dein Konto und den Lernstand darin. Der Stand auf diesem Gerät bleibt.</p>
           <button class="btn danger" data-action="kontoWeg">Konto löschen</button></div>`,
     }[p]()}`;
+}
+
+const datenschutz = () => `<details class="card"><summary class="linkbtn">Was wird gespeichert?</summary>
+  <p class="small">In deinem Konto liegen deine E-Mail, dein Name, dein Lernstand (auch Mitschriften vom Sprechen, aber keine Tonaufnahmen) und deine Freundschaften.</p>
+  <p class="small">Die Daten liegen bei Supabase auf einem Server in Frankfurt. Die Mail mit dem Code wird über Google verschickt.</p>
+  <p class="small">Andere Nutzer sehen nur, was unter "Was Freunde sehen" steht, und erst, wenn beide zugestimmt haben. Kelvin betreibt die App und könnte technisch auf die Datenbank zugreifen.</p>
+  <p class="small">Du kannst dein Konto jederzeit in der App löschen. Dann ist alles davon weg.</p></details>`;
+
+/* ---------- friends ---------- */
+const nPl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function freundeSeite() {
+  if (!O.signedIn(konto) || !konto.name) return `
+    <div class="bar">${backBtn()}<span></span></div>
+    <h1>Freunde</h1>
+    <div class="card"><p>Mit einem Konto kannst du dich mit Freunden verbinden und ihr seht, wie weit der andere ist.</p>
+      <button class="btn" data-go="konto">Anmelden</button></div>`;
+  const all = konto.freunde?.liste || [], von = a => all.filter(f => f.art === a);
+  return `
+    <div class="bar">${backBtn()}<span></span></div>
+    <h1>Freunde</h1>
+    <p class="small" role="alert">${freundMsg}${freundMsg && konto.freunde ? ` Stand: ${timeText(konto.freunde.at)}` : ''}</p>
+    ${von('anfrage').map(f => `<div class="card"><span class="tag">Anfrage</span><h2 style="margin:4px 0">${O.esc(f.name)} möchte dein Freund sein</h2>
+      <button class="btn" data-frja="${O.esc(f.id)}">Annehmen</button><button class="btn ghost" data-frweg="${O.esc(f.id)}">Ablehnen</button></div>`).join('')}
+    ${von('freund').map(f => { const k = F.lesen(f.karte, today()); return `<button class="card cardbtn" data-freund="${O.esc(f.id)}">
+      <h2 style="margin:0">${O.esc(f.name)}</h2>
+      <span class="small mute">${k ? `${nPl(k.streak, 'Tag', 'Tage')} Streak · ${k.heute >= 60 ? `heute ${minText(k.heute)}` : 'heute noch nicht geübt'}` : 'Noch keine Daten'}</span>${ic('right', 'chev')}</button>`; }).join('')}
+    ${von('wartet').map(f => `<div class="card"><h2 style="margin:0">${O.esc(f.name)}</h2><p class="small mute">Wartet auf Bestätigung.</p>
+      <button class="linkbtn" data-frweg="${O.esc(f.id)}">Anfrage zurückziehen</button></div>`).join('')}
+    ${all.length ? '' : `<p class="mute">${konto.freunde ? 'Noch keine Freunde. Schick jemandem deine Einladung.' : 'Wird geladen.'}</p>`}
+    <div class="card"><h2>Einladen</h2>
+      ${einladung ? `<p>Dein Code: <b>${F.showInvite(einladung.code)}</b></p><p class="small mute">Gilt bis ${new Date(einladung.bis).toLocaleDateString('de-DE')}. Wer ihn hat, kann ein Konto anlegen und dir eine Anfrage schicken. Du entscheidest dann.</p>
+        <button class="btn" data-action="einladen">Einladung schicken</button>
+        <button class="linkbtn" data-action="einladungNeu">Neuen Code machen</button>` : '<p class="small mute">Dein Code wird geladen.</p>'}</div>
+    <form class="card" data-form="freundCode"><h2>Code von einem Freund</h2>
+      <label class="small" for="fCode">Hier eingeben</label>
+      <input class="search" id="fCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="12345-ABCDE" required>
+      <button class="btn ghost">Anfrage schicken</button></form>
+    <button class="linkbtn" data-go="konto">Was sehen Freunde von mir?</button>`;
+}
+
+function freundSeite() {
+  const f = (konto.freunde?.liste || []).find(x => x.id === freundId && x.art === 'freund');
+  const kopf = `<div class="bar">${backBtn()}<span></span></div>`;
+  if (!f) return `${kopf}<h1>Freund</h1><p class="mute">Ihr seid nicht mehr verbunden.</p>`;
+  const k = F.lesen(f.karte, today()), p = k?.privat, max = k ? Math.max(600, ...k.woche.map(t => t.sekunden)) : 1;
+  const zeile = (name, wert) => `<p style="display:flex;justify-content:space-between;gap:12px;margin:8px 0"><span>${name}</span><b>${wert}</b></p>`;
+  return `${kopf}
+    <h1>${O.esc(f.name)}</h1>
+    ${k ? `<div class="card deep"><div class="status">
+        <div>${ic('flame', `flame ${k.heute >= G.STREAK_MIN_SECONDS ? 'lit' : ''}`)}<b class="big">${k.streak}</b> <span class="mute small">${k.streak === 1 ? 'Tag' : 'Tage'} Streak</span></div>
+        <div style="text-align:right"><span class="mute small">Rang</span><b class="rank lemon">${k.rang}</b></div></div>
+      <p class="small mute">${k.xp} XP</p></div>
+    <div class="card"><h2>Letzte 7 Tage</h2>
+      <div class="woche" role="img" aria-label="${k.woche.map(t => `${new Date(t.datum + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long' })} ${Math.round(t.sekunden / 60)} Minuten`).join(', ')}">
+        ${k.woche.map(t => `<div><b>${t.sekunden >= 30 ? Math.round(t.sekunden / 60) : ''}</b><i style="height:${Math.round(t.sekunden / max * 72)}px"></i><span>${new Date(t.datum + 'T12:00').toLocaleDateString('de-DE', { weekday: 'short' })}</span></div>`).join('')}</div>
+      <p class="small mute">Minuten pro Tag. Insgesamt ${k.minuten} Minuten geübt.</p></div>
+    <div class="card"><h2>Lernstand</h2>
+      ${zeile('Level', `${k.level} von ${G.mapStats({}).levelsTotal}`)}${zeile('Bosse besiegt', k.bosse)}${zeile('Artikel gelernt', k.artikel)}${zeile('Synonyme gelernt', k.synonyme)}${zeile('Texte gelesen', k.texte)}</div>
+    ${p ? `<div class="card"><h2>Schwachstellen und Tempo</h2>
+      ${p.schwach.length ? `<ul class="bridges">${p.schwach.map(s => `<li>${O.esc(s)}</li>`).join('')}</ul>` : '<p class="small mute">Gerade keine Schwachstellen.</p>'}
+      ${zeile('Lesetempo leise', p.leise ? `${p.leise} Wörter/Min` : 'keine Daten')}${zeile('Lesetempo laut', p.laut ? `${p.laut} Wörter/Min` : 'keine Daten')}${zeile('Füllwörter', p.fuell === null ? 'keine Daten' : `${String(p.fuell).replace('.', ',')} pro Min`)}</div>`
+    : `<p class="small mute">Schwachstellen und Tempo sind nicht freigegeben.</p>`}
+    ${f.stand ? `<p class="small mute" style="text-align:center">Stand: ${timeText(Date.parse(f.stand))}</p>` : ''}` : '<p class="mute">Noch keine Daten. Sie kommen, sobald die App dort das nächste Mal offen ist.</p>'}
+    <button class="btn ghost" data-frweg="${O.esc(f.id)}">Freundschaft beenden</button>`;
+}
+
+// Opened through an invitation link in the browser. The home screen app has its own storage, so it comes first.
+function willkommen() {
+  return `
+    <h1>Du bist eingeladen</h1>
+    <p>So kommst du in die Deutsch-App. Es dauert etwa 2 Minuten.</p>
+    <div class="card"><h2>1. Als App speichern</h2><p>iPhone: Tippe in Safari auf <b>Teilen</b> und dann auf <b>Zum Home-Bildschirm</b>.</p><p class="small mute">Android: Browser-Menü, dann "App installieren".</p></div>
+    <div class="card"><h2>2. App öffnen</h2><p>Schließ Safari und öffne <b>Deutsch</b> auf deinem Home-Bildschirm.</p></div>
+    <div class="card"><h2>3. Anmelden</h2><p>Tippe auf <b>Einstellungen</b>, dann <b>Anmelden</b>. Gib deine E-Mail und diesen Einladungscode ein:</p>
+      <p class="big">${F.showInvite(konto.invite)}</p><button class="btn ghost" data-action="codeKopieren">Code kopieren</button></div>
+    <button class="linkbtn" data-go="konto">Ohne Speichern hier im Browser weitermachen</button>`;
 }
 
 function einstellungen() {
@@ -2146,7 +2276,24 @@ const actions = {
     sync = Y.emptySync(); Y.saveSync(sync);
     render();
   },
-  kontoZurueck() { kontoMsg = ''; box.set({ ...konto, waiting: null }); render(); },
+  async kontoTeilen() {
+    const an = !state.settings.teilen;
+    if (an && !confirm('Deine Freunde sehen dann auch deine Schwachstellen, dein Lesetempo und deine Füllwörter. Einschalten?')) return;
+    const set = v => commit({ ...state, settings: { ...state.settings, teilen: v } });
+    // Only counts once the card is changed on the server, otherwise the switch would promise too much.
+    set(an);
+    const r = await sendKarte();
+    if (!r.ok) { set(!an); toast('Nicht geändert. ' + r.error); } else toast(an ? 'Freunde sehen das jetzt' : 'Freunde sehen das nicht mehr');
+    if (screen === 'konto') render();
+  },
+  async einladen() {
+    const text = F.inviteText(einladung.code, APP_URL);
+    try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(text); toast('Einladung kopiert'); } catch (_) { toast('Kopieren geht hier nicht. Schick den Code von Hand.'); }
+  },
+  einladungNeu() { if (confirm('Neuen Code machen? Der alte gilt dann nicht mehr.')) ladeEinladung(true); },
+  async codeKopieren() { try { await navigator.clipboard.writeText(F.showInvite(konto.invite)); toast('Code kopiert'); } catch (_) { toast('Kopieren geht hier nicht. Schreib den Code ab.'); } },
+  kontoZurueck() { neuMail = ''; kontoMsg = ''; box.set({ ...konto, waiting: null }); render(); },
   kontoNochmal() { kontoMsg = ''; render(); kontoStart(); },
   kontoGeraet() { box.set({ ...konto, owner: konto.userId, rev: wahl.rev, dirty: true }); wahl = null; render(); kontoSync(); },
   kontoLaden() { takeOver(wahl.state, wahl.rev); wahl = null; render(); toast('Stand aus deinem Konto geladen'); },
@@ -2167,14 +2314,43 @@ const actions = {
   },
 };
 
+async function freundJa(id) {
+  const r = await O.confirmFriend(box, id);
+  toast(r.ok ? 'Ihr seid jetzt Freunde' : r.error);
+  if (r.ok) ladeFreunde(true);
+}
+async function freundWeg(id) {
+  const f = (konto.freunde?.liste || []).find(x => x.id === id); if (!f) return;
+  if (!confirm({ freund: `Freundschaft mit ${f.name} beenden? Ihr seht euch dann nicht mehr.`, anfrage: `Anfrage von ${f.name} ablehnen?`, wartet: 'Anfrage zurückziehen?' }[f.art])) return;
+  const r = await O.removeFriend(box, id);
+  if (!r.ok) { toast(r.error); return; }
+  if (screen === 'freund') show('freunde'); else ladeFreunde(true);
+}
+
 const forms = {
+  async kontoEinladung() {
+    const invite = F.cleanInvite(document.getElementById('kInvite').value), email = neuMail;
+    const r = invite.length === 10 ? await O.sendCode(email, invite) : { ok: false, error: 'Der Code hat 10 Zeichen. Bitte prüf ihn noch mal.' };
+    kontoMsg = r.ok ? '' : r.error;
+    box.set({ ...konto, invite, ...(r.ok ? { waiting: { email, at: Date.now() }, lastError: null } : {}) });
+    if (r.ok) neuMail = '';
+    render();
+    if (r.ok) document.getElementById('kCode')?.focus();
+  },
+  async freundCode() {
+    const code = F.cleanInvite(document.getElementById('fCode').value);
+    const r = await O.askFriend(box, code);
+    toast(r.ok ? { angefragt: 'Anfrage geschickt', freunde: 'Ihr seid jetzt Freunde', schon: 'Deine Anfrage wartet noch', selbst: 'Das ist dein eigener Code' }[r.data] || 'Der Code stimmt nicht oder ist abgelaufen' : r.error);
+    if (r.ok && ['angefragt', 'freunde'].includes(r.data)) { document.activeElement?.blur(); ladeFreunde(true); }
+  },
   async kontoMail() {
     const email = O.cleanMail(document.getElementById('kMail').value);
     const r = await O.sendCode(email);
-    kontoMsg = r.ok ? '' : r.error;
+    kontoMsg = r.ok || r.neu ? '' : r.error;
     if (r.ok) box.set({ ...konto, waiting: { email, at: Date.now() }, lastError: null });
+    if (r.neu) neuMail = email;
     render();
-    if (r.ok) document.getElementById('kCode')?.focus(); else document.getElementById('kMail').value = email;
+    if (r.ok) document.getElementById('kCode')?.focus(); else if (!r.neu) document.getElementById('kMail').value = email;
   },
   async kontoCode() {
     const r = await O.verify(konto, O.waitingFor(konto), O.cleanCode(document.getElementById('kCode').value));
@@ -2190,6 +2366,7 @@ const forms = {
     kontoMsg = r.ok ? '' : r.error;
     if (r.ok) box.set({ ...konto, name });
     render();
+    if (r.ok) { ladeFreunde(true); kontoSync(); }
     if (!r.ok && document.getElementById('kName')) document.getElementById('kName').value = name;
   },
 };
@@ -2203,10 +2380,13 @@ $app.addEventListener('submit', async e => {
 
 $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-art],[data-len],[data-ans],[data-mode],[data-weak],[data-theme-set]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-art],[data-len],[data-ans],[data-mode],[data-weak],[data-theme-set],[data-freund],[data-frja],[data-frweg]');
   if (!el) return;
   goingBack = el.textContent.trim().startsWith('‹');
   if (el.dataset.go) show(el.dataset.go);
+  else if (el.dataset.freund) { freundId = el.dataset.freund; show('freund'); }
+  else if (el.dataset.frja) freundJa(el.dataset.frja);
+  else if (el.dataset.frweg) freundWeg(el.dataset.frweg);
   else if (el.dataset.level) levelTap(el.dataset.level);
   else if (el.dataset.weak) startDrill('schwach', el.dataset.weak, null, false);
   else if (el.dataset.esel) startEsel(el.dataset.esel);
@@ -2373,6 +2553,8 @@ if (state.current && state.current.date !== today()) commit(S.endRound(state));
 // Mistakes from another device or an old backup become cards.
 { const cards = C.syncFromMistakes(state.cards, state.progress.mistakes, today()); if (cards !== state.cards) commit({ ...state, cards }); }
 
+const invited = O.signedIn(konto) ? '' : F.inviteFrom(location.hash);
+if (invited) { box.set({ ...konto, invite: invited }); screen = standalone ? 'konto' : 'willkommen'; }
 // The app was closed while the code was being looked up, or right after it was typed in: go on there.
 if (O.waitingFor(konto) || (O.signedIn(konto) && konto.owner !== konto.userId)) screen = 'konto';
 render();

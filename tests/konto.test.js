@@ -103,3 +103,13 @@ Deno.test('input is cleaned and names cannot carry HTML', () => {
   assertEquals([O.cleanCode(' 123 456 '), O.cleanMail(' A@B.de '), O.cleanName('  Ka   rl ')], ['123456', 'a@b.de', 'Ka rl']);
   assertEquals(O.esc('<img onerror="x">'), '&lt;img onerror=&quot;x&quot;&gt;');
 });
+
+Deno.test('without an invitation no account is created, and errors of the database are readable', async () => {
+  const sent = [];
+  const fn = (status, data) => async (_, o) => { sent.push(JSON.parse(o.body)); return res(status, data); };
+  assertEquals((await O.sendCode('a@b.de', '', fn(422, { code: 422, error_code: 'otp_disabled' }))).neu, true);
+  assertEquals(sent[0], { email: 'a@b.de', create_user: false });
+  const bad = await O.sendCode('a@b.de', 'FFFFF00000', fn(500, { code: 'P0001', message: 'einladung_ungueltig' }));
+  assertEquals([bad.neu, bad.error], [false, 'Der Einladungscode stimmt nicht oder ist abgelaufen.']);
+  assertEquals(sent[1].data, { einladung: 'FFFFF00000' });
+});

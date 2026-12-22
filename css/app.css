@@ -567,3 +567,10 @@ h1 + .opts { margin-top: 16px; }
 .daneben *, .zieht #app * { animation: none !important; }
 .gleitet :is(#app, .daneben) { transition: transform var(--mittel) var(--raus); }
 .zieht .navmark { transition: none; }
+
+/* A friend's last 7 days */
+.woche { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: end; text-align: center; min-height: 118px; margin: 8px 0; }
+.woche div { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.woche i { width: 100%; max-width: 28px; min-height: 3px; border-radius: 6px; background: var(--good); }
+.woche b, .woche span { font-size: 13px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.woche span { color: var(--mute); }

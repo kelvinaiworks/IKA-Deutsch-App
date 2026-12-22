@@ -14,7 +14,7 @@ const CODE_LIFE = 60 * 60 * 1000;   // how long the code screen waits for a code
 // device: written into every upload. If the newest version came from this very device, there is no conflict,
 // only an answer that got lost on the way.
 export function emptyKonto() {
-  return { access: '', refresh: '', expiresAt: 0, userId: '', email: '', name: '', owner: '', rev: 0, dirty: false, device: '', lastPush: null, lastError: null, waiting: null };
+  return { access: '', refresh: '', expiresAt: 0, userId: '', email: '', name: '', owner: '', rev: 0, dirty: false, device: '', lastPush: null, lastError: null, waiting: null, invite: '', karte: '', freunde: null };
 }
 export function loadKonto(storage = globalThis.localStorage) {
   try { return { ...emptyKonto(), ...JSON.parse(storage.getItem(KONTO_KEY) || '{}') }; }
@@ -38,6 +38,8 @@ export function errorText(status, code = '') {
   if (code === 'over_email_send_rate_limit' || status === 429) return 'Zu viele Versuche. Warte kurz und versuch es dann noch mal.';
   if (code === 'validation_failed' || code === 'email_address_invalid') return 'Diese E-Mail-Adresse stimmt nicht.';
   if (code === 'signup_disabled' || code === 'otp_disabled') return 'Für diese Adresse gibt es noch kein Konto.';
+  if (code === 'einladung_ungueltig') return 'Der Einladungscode stimmt nicht oder ist abgelaufen.';
+  if (code === 'voll') return 'Gerade sind keine Plätze frei.';
   return `Das hat nicht geklappt (Fehler ${status}). Versuch es später noch mal.`;
 }
 
@@ -49,15 +51,16 @@ async function http(fetchFn, method, path, { token, body, prefer } = {}) {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const data = await r.json().catch(() => null);
-    return { ok: r.ok, status: r.status, data, code: data?.error_code || data?.code || '' };
+    return { ok: r.ok, status: r.status, data, code: data?.code === 'P0001' ? data.message : data?.error_code || data?.code || '' };
   } catch (_) { return { ok: false, status: 0, data: null, code: '' }; }
 }
 
 /* ---------- signing in ---------- */
 
-export async function sendCode(email, fetchFn = fetch) {
-  const r = await http(fetchFn, 'POST', '/auth/v1/otp', { body: { email, create_user: true } });
-  return r.ok ? { ok: true } : { ok: false, error: errorText(r.status, r.code) };
+// Without an invitation only existing accounts get a code. neu: this address has no account yet.
+export async function sendCode(email, invite = '', fetchFn = fetch) {
+  const r = await http(fetchFn, 'POST', '/auth/v1/otp', { body: invite ? { email, create_user: true, data: { einladung: invite } } : { email, create_user: false } });
+  return r.ok ? { ok: true } : { ok: false, neu: !invite && r.code === 'otp_disabled', error: errorText(r.status, r.code) };
 }
 
 const session = (d, now) => ({ access: d.access_token, refresh: d.refresh_token, expiresAt: now + (d.expires_in || 3600) * 1000 });
@@ -107,6 +110,22 @@ export async function saveName(box, name, fetchFn = fetch) {
 
 export async function deleteAccount(box, fetchFn = fetch) {
   const r = await call(box, 'POST', '/rest/v1/rpc/konto_loeschen', { body: {} }, fetchFn);
+  return r.ok ? { ok: true } : { ok: false, error: errorText(r.status, r.code) };
+}
+
+/* ---------- friends ---------- */
+
+const rpc = async (box, name, body, fetchFn) => {
+  const r = await call(box, 'POST', `/rest/v1/rpc/${name}`, { body }, fetchFn);
+  return r.ok ? { ok: true, data: r.data } : { ok: false, error: errorText(r.status, r.code) };
+};
+export const fetchFreunde = (box, fetchFn = fetch) => rpc(box, 'freunde', {}, fetchFn);
+export const fetchInvite = (box, neu = false, fetchFn = fetch) => rpc(box, 'meine_einladung', { neu }, fetchFn);
+export const askFriend = (box, code, fetchFn = fetch) => rpc(box, 'freund_anfragen', { einladungscode: code }, fetchFn);
+export const confirmFriend = (box, wer, fetchFn = fetch) => rpc(box, 'freund_bestaetigen', { wer }, fetchFn);
+export const removeFriend = (box, wer, fetchFn = fetch) => rpc(box, 'freund_entfernen', { wer }, fetchFn);
+export async function saveKarte(box, daten, fetchFn = fetch) {
+  const r = await call(box, 'POST', '/rest/v1/karte?on_conflict=user_id', { body: { user_id: box.get().userId, daten }, prefer: 'resolution=merge-duplicates' }, fetchFn);
   return r.ok ? { ok: true } : { ok: false, error: errorText(r.status, r.code) };
 }
 
