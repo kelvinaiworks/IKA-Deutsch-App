@@ -294,6 +294,7 @@ function render() {
   painted = key; way = 'fade';
   document.body.classList.toggle('ruhig', screen === 'tempo' || (screen === 'lesen' && ['read', 'laut'].includes(lese?.phase)));
   renderNav();
+  neuKnopf();
   afterRender();
   if (screen === 'runde') startTicker();
 }
@@ -644,6 +645,7 @@ function kontoSeite() {
       mail: () => `<h1>Anmelden</h1>
         <form class="card" data-form="kontoMail">
           <p class="small mute">Du brauchst kein Passwort. Wir schicken dir einen Code per E-Mail.</p>
+          <p class="small"><b>Neu hier?</b> Dann brauchst du danach noch den Einladungscode von einem Freund.</p>
           <label class="small" for="kMail"><b>Deine E-Mail</b></label>
           <input class="search" id="kMail" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required>
           ${msg}<button class="btn">Code schicken</button>
@@ -651,8 +653,8 @@ function kontoSeite() {
         <p class="small mute">In deinem Konto liegt dein Lernstand. Tonaufnahmen kommen nicht ins Konto. Ohne deine Zustimmung schickt die App sie nirgendwohin.</p>`,
       einladung: () => `<h1>Neues Konto</h1>
         <form class="card" data-form="kontoEinladung">
-          <p class="small"><b>${O.esc(neuMail)}</b> hat noch kein Konto. Mit einem Einladungscode kannst du eins anlegen.</p>
-          <label class="small" for="kInvite"><b>Einladungscode</b></label>
+          <p class="small"><b>${O.esc(neuMail)}</b> hat noch kein Konto. <b>Es wurde noch keine E-Mail verschickt.</b> Gib zuerst den Einladungscode ein, den dir dein Freund geschickt hat.</p>
+          <label class="small" for="kInvite"><b>Einladungscode von deinem Freund</b></label>
           <input class="search" id="kInvite" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" value="${konto.invite ? F.showInvite(konto.invite) : ''}" placeholder="12345-ABCDE" required>
           ${msg}<button class="btn">Konto anlegen</button>
           <button type="button" class="btn ghost" data-action="kontoZurueck">Andere E-Mail</button>
@@ -660,11 +662,13 @@ function kontoSeite() {
         ${datenschutz()}`,
       code: () => `<h1>Code eingeben</h1>
         <form class="card" data-form="kontoCode">
-          <p class="small">Wir haben einen Code an <b>${O.esc(O.waitingFor(konto))}</b> geschickt. Schau auch im Spam nach.</p>
-          <label class="small" for="kCode"><b>Code</b></label>
+          <p class="small">Wir haben einen Code an <b>${O.esc(O.waitingFor(konto))}</b> geschickt. Das kann ein paar Minuten dauern. Schau auch im Spam nach.</p>
+          <label class="small" for="kCode"><b>Code aus der E-Mail</b></label>
           <input class="search" id="kCode" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
           ${msg}<button class="btn">Anmelden</button>
-          <button type="button" class="btn ghost" data-action="kontoZurueck">Andere E-Mail oder neuer Code</button>
+          <button type="button" class="btn ghost" id="kNeu" data-action="kontoNeuerCode"></button>
+          <p class="small mute">Nach einem neuen Code gilt der alte nicht mehr.</p>
+          <button type="button" class="linkbtn" data-action="kontoZurueck">Andere E-Mail</button>
         </form>`,
       laden: () => `<h1>Einen Moment</h1><div class="card"><p>${kontoMsg || 'Dein Konto wird geladen.'}</p>
         ${kontoMsg ? '<button class="btn" data-action="kontoNochmal">Noch mal versuchen</button>' : ''}</div>`,
@@ -2440,6 +2444,15 @@ const actions = {
   },
   einladungNeu() { if (confirm('Neuen Code machen? Der alte gilt dann nicht mehr.')) ladeEinladung(true); },
   async codeKopieren() { try { await navigator.clipboard.writeText(F.showInvite(konto.invite)); toast('Code kopiert'); } catch (_) { toast('Kopieren geht hier nicht. Schreib den Code ab.'); } },
+  async kontoNeuerCode() {
+    const email = O.waitingFor(konto);
+    if (!email || O.resendIn(konto)) return;
+    const r = await O.sendCode(email);
+    if (r.ok || r.zuFrueh) codeUnterwegs(email, r);
+    // The field stays, whatever happens: the code from the last mail may still be valid.
+    kontoMsg = r.ok ? 'Neuer Code ist unterwegs. Nimm den aus der neuesten E-Mail.' : r.zuFrueh ? SCHON_DA : r.error;
+    render();
+  },
   kontoZurueck() { neuMail = ''; kontoMsg = ''; box.set({ ...konto, waiting: null }); render(); },
   kontoNochmal() { kontoMsg = ''; render(); kontoStart(); },
   kontoGeraet() { box.set({ ...konto, owner: konto.userId, rev: wahl.rev, dirty: true }); wahl = null; render(); kontoSync(); },
@@ -2474,18 +2487,32 @@ async function freundWeg(id) {
   if (screen === 'freund') show('freunde'); else ladeFreunde(true);
 }
 
+const MAIL_STATT_EINLADUNG = 'Das ist der Code aus der E-Mail. Hier brauchst du den Einladungscode, zum Beispiel 12345-ABCDE.';
+const SCHON_DA = 'Du hast gerade erst einen Code bekommen. Gib ihn hier ein.';
+const codeUnterwegs = (email, r) => box.set({ ...konto, waiting: O.waitFor(email, r.zuFrueh || undefined), lastError: null });
+// Only the button changes, so that a code typed halfway stays in the field.
+function neuKnopf() {
+  const b = document.getElementById('kNeu'); if (!b) return;
+  const s = O.resendIn(konto);
+  b.disabled = s > 0; b.textContent = s ? `Neuer Code in ${s} s` : 'Neuen Code schicken';
+}
+setInterval(neuKnopf, 1000);
+
 const forms = {
   async kontoEinladung() {
-    const invite = F.cleanInvite(document.getElementById('kInvite').value), email = neuMail;
+    const raw = document.getElementById('kInvite').value, invite = F.cleanInvite(raw), email = neuMail;
+    if (O.looksLikeMailCode(raw)) { kontoMsg = MAIL_STATT_EINLADUNG; render(); return; }
     const r = invite.length === 10 ? await O.sendCode(email, invite) : { ok: false, error: 'Der Code hat 10 Zeichen. Bitte prüf ihn noch mal.' };
-    kontoMsg = r.ok ? '' : r.error;
-    box.set({ ...konto, invite, ...(r.ok ? { waiting: { email, at: Date.now() }, lastError: null } : {}) });
-    if (r.ok) neuMail = '';
+    const weiter = r.ok || r.zuFrueh;
+    kontoMsg = r.ok ? '' : r.zuFrueh ? SCHON_DA : r.error;
+    box.set({ ...konto, invite });
+    if (weiter) { codeUnterwegs(email, r); neuMail = ''; }
     render();
-    if (r.ok) document.getElementById('kCode')?.focus();
+    if (weiter) document.getElementById('kCode')?.focus();
   },
   async freundCode() {
-    const code = F.cleanInvite(document.getElementById('fCode').value);
+    const raw = document.getElementById('fCode').value, code = F.cleanInvite(raw);
+    if (O.looksLikeMailCode(raw)) { toast(MAIL_STATT_EINLADUNG); return; }
     const r = await O.askFriend(box, code);
     toast(r.ok ? { angefragt: 'Anfrage geschickt', freunde: 'Ihr seid jetzt Freunde', schon: 'Deine Anfrage wartet noch', selbst: 'Das ist dein eigener Code' }[r.data] || 'Der Code stimmt nicht oder ist abgelaufen' : r.error);
     if (r.ok && ['angefragt', 'freunde'].includes(r.data)) { document.activeElement?.blur(); ladeFreunde(true); }
@@ -2493,14 +2520,17 @@ const forms = {
   async kontoMail() {
     const email = O.cleanMail(document.getElementById('kMail').value);
     const r = await O.sendCode(email);
-    kontoMsg = r.ok || r.neu ? '' : r.error;
-    if (r.ok) box.set({ ...konto, waiting: { email, at: Date.now() }, lastError: null });
+    const weiter = r.ok || r.zuFrueh;
+    kontoMsg = r.ok || r.neu ? '' : r.zuFrueh ? SCHON_DA : r.error;
+    if (weiter) codeUnterwegs(email, r);
     if (r.neu) neuMail = email;
     render();
-    if (r.ok) document.getElementById('kCode')?.focus(); else if (!r.neu) document.getElementById('kMail').value = email;
+    if (weiter) document.getElementById('kCode')?.focus(); else if (!r.neu) document.getElementById('kMail').value = email;
   },
   async kontoCode() {
-    const r = await O.verify(konto, O.waitingFor(konto), O.cleanCode(document.getElementById('kCode').value));
+    const raw = document.getElementById('kCode').value;
+    const r = O.looksLikeInvite(raw) ? { ok: false, error: 'Das ist der Einladungscode. Hier brauchst du die Zahlen aus der E-Mail.' }
+      : await O.verify(konto, O.waitingFor(konto), O.cleanCode(raw));
     kontoMsg = r.ok ? '' : r.error;
     if (r.ok) box.set(r.konto);
     render();

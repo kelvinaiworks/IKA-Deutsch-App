@@ -120,3 +120,17 @@ Deno.test('the AI check is only open with the mark in the token', () => {
   for (const c of [{}, { app_metadata: {} }, { app_metadata: { ki: 'true' } }, { user_metadata: { ki: true } }]) assertEquals(O.kiFrei(k(c)), false);
   assertEquals([O.kiFrei(user), O.kiFrei(O.emptyKonto()), O.kiFrei({ ...k({ app_metadata: { ki: true } }), refresh: '' })], [false, false, false]);
 });
+
+Deno.test('asked again too early: the code from the last mail is still valid, only the project limit is a dead end', async () => {
+  const fn = msg => async () => res(429, { code: 429, error_code: 'over_email_send_rate_limit', msg });
+  assertEquals((await O.sendCode('a@b.de', '', fn('For security purposes, you can only request this after 5 seconds.'))).zuFrueh, 5);
+  assertEquals((await O.sendCode('a@b.de', '', fn('email rate limit exceeded'))).zuFrueh, 0);
+  const k = { ...O.emptyKonto(), waiting: O.waitFor('a@b.de', undefined, 1000) };
+  assertEquals([O.resendIn(k, 1000), O.resendIn(k, 60500), O.resendIn(k, 61000), O.waitingFor(k, 61000)], [60, 1, 0, 'a@b.de']);
+  assertEquals(O.resendIn({ waiting: { email: 'a@b.de', at: 1 } }), 0);   // saved by an older version
+});
+
+Deno.test('the two codes are told apart', () => {
+  assertEquals(['12345-ABCDE', '1234567890', '1234 5678'].map(O.looksLikeInvite), [true, true, false]);
+  assertEquals(['12345678', '1234 5678', '12345-67890', '12345-ABCDE'].map(O.looksLikeMailCode), [true, true, false, false]);
+});

@@ -36,6 +36,15 @@ export const signOut = k => ({ ...emptyKonto(), owner: k.owner, rev: k.rev, dirt
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const cleanMail = s => s.trim().toLowerCase();
 export const cleanCode = s => s.replace(/\D/g, '');
+// Two codes exist: the invitation (10 characters) and the one from the mail (digits only, shorter).
+// Typed into the wrong field, the app says so instead of just "wrong".
+const bare = s => s.replace(/[\s-]/g, '');
+export const looksLikeInvite = s => /[a-z]/i.test(bare(s)) || bare(s).length === 10;
+export const looksLikeMailCode = s => /^\d{6,9}$/.test(bare(s));
+export const RESEND_WAIT = 60;   // seconds, Supabase refuses a second mail to the same address before that
+// next: from when on a new mail can be requested.
+export const waitFor = (email, seconds = RESEND_WAIT, now = Date.now()) => ({ email, at: now, next: now + seconds * 1000 });
+export const resendIn = (k, now = Date.now()) => Math.min(RESEND_WAIT, Math.max(0, Math.ceil(((k.waiting?.next || 0) - now) / 1000)));
 export const cleanName = s => s.replace(/\s+/g, ' ').trim().slice(0, 30);
 
 export function errorText(status, code = '') {
@@ -64,9 +73,12 @@ async function http(fetchFn, method, path, { token, body, prefer } = {}) {
 /* ---------- signing in ---------- */
 
 // Without an invitation only existing accounts get a code. neu: this address has no account yet.
+// zuFrueh: seconds until the next mail to this address. It means that a mail went out just before, and its code is still valid.
+// The limit for the whole project has the same error code but no seconds, then there is no mail to wait for.
 export async function sendCode(email, invite = '', fetchFn = fetch) {
   const r = await http(fetchFn, 'POST', '/auth/v1/otp', { body: invite ? { email, create_user: true, data: { einladung: invite } } : { email, create_user: false } });
-  return r.ok ? { ok: true } : { ok: false, neu: !invite && r.code === 'otp_disabled', error: errorText(r.status, r.code) };
+  const zuFrueh = r.status === 429 ? +(/after (\d+) second/.exec(r.data?.msg || r.data?.message || '')?.[1] || 0) : 0;
+  return r.ok ? { ok: true } : { ok: false, neu: !invite && r.code === 'otp_disabled', zuFrueh, error: errorText(r.status, r.code) };
 }
 
 const session = (d, now) => ({ access: d.access_token, refresh: d.refresh_token, expiresAt: now + (d.expires_in || 3600) * 1000 });
