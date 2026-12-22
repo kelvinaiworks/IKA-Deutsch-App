@@ -103,3 +103,11 @@ Deno.test('a used-up daily limit moves on to the next model at once', async () =
   assertEquals(await judge(T, 'k', fake), []);
   assertEquals(asked, ['gemini-3-flash-preview', 'gemini-3.6-flash']);
 });
+
+Deno.test('checkGrammar does not send a recording that would hang at Supabase', async () => {
+  let k = { ...O.emptyKonto(), access: 'tok', refresh: 'r', expiresAt: Date.now() + 3600e3 };
+  const box = { get: () => k, set: x => { k = x; } };
+  let sent = 0;
+  const r = await O.checkGrammar(box, new Blob([new Uint8Array(O.MAX_UPLOAD + 1)], { type: 'audio/mp4' }), () => { sent++; });
+  assertEquals([r.ok, sent, r.error.includes('zu groß')], [false, 0, true]);
+});

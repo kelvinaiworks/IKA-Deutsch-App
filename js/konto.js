@@ -99,12 +99,15 @@ async function call(box, method, path, opts = {}, fetchFn = fetch) {
 // The recording goes to the server function, which hands it to Gemini and does not keep it.
 // Two requests (write down, then judge), because Safari gives up on one request after about 60 s.
 // A request that fails without an answer is tried once more. step(name) tells the screen what runs.
+export const MAX_UPLOAD = 440000;
 export async function checkGrammar(box, blob, fetchFn = fetch, step = () => {}) {
   // Without an answer the message says where and when it broke off, so that a screenshot shows the cause.
   let n = 0, t0 = Date.now();
   const where = r => ` (Schritt ${n}, nach ${Math.round((Date.now() - t0) / 1000)} s${r.net ? `: ${r.net}` : ''})`;
   const fail = r => ({ ok: false, error: r.data?.error || r.data?.message || (r.status === 0 ? 'Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.' + where(r) : errorText(r.status, r.code)) });
   const twice = async (path, opts) => { n++; t0 = Date.now(); const r = await call(box, 'POST', path, opts, fetchFn); return r.status === 0 ? call(box, 'POST', path, opts, fetchFn) : r; };
+  // Larger uploads hang at Supabase instead of failing, so they are not sent at all.
+  if (blob.size > MAX_UPLOAD) return { ok: false, error: `Die Aufnahme ist zu groß für die Prüfung (${Math.round(blob.size / 1000)} KB, höchstens ${MAX_UPLOAD / 1000} KB).` };
   step('hoeren');
   const a = await twice('/functions/v1/grammatik?schritt=hoeren', { raw: blob });
   if (!a.ok || typeof a.data?.transkript !== 'string') return fail(a);
