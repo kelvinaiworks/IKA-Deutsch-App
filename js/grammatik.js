@@ -1,6 +1,10 @@
 // Grammar errors from spoken talks (checked by the server function "grammatik"), and which
 // topics they belong to. Pure, so it can be tested. Kept in progress.grammatik.runs.
 
+// Consent to send recordings to the AI: true, false, or not answered yet. Only a clear yes counts.
+export const kiErlaubt = settings => settings?.ki === true;
+export const kiOffen = settings => typeof settings?.ki !== 'boolean';
+
 export const MAX_RUNS = 60;
 export const emptyGrammatik = () => ({ runs: [] });
 

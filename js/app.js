@@ -645,7 +645,7 @@ function kontoSeite() {
           <input class="search" id="kMail" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required>
           ${msg}<button class="btn">Code schicken</button>
         </form>
-        <p class="small mute">In deinem Konto liegt dein Lernstand. Tonaufnahmen bleiben immer auf diesem Gerät.</p>`,
+        <p class="small mute">In deinem Konto liegt dein Lernstand. Tonaufnahmen kommen nicht ins Konto. Eine KI prüft sie nur, wenn du zustimmst.</p>`,
       einladung: () => `<h1>Neues Konto</h1>
         <form class="card" data-form="kontoEinladung">
           <p class="small"><b>${O.esc(neuMail)}</b> hat noch kein Konto. Mit einem Einladungscode kannst du eins anlegen.</p>
@@ -684,17 +684,29 @@ function kontoSeite() {
           <p class="small">Immer: Name, Streak, Übungszeit, XP, Rang und Lernstand.</p>
           <p class="small">Schwachstellen, Lesetempo und Füllwörter: <b>${state.settings.teilen ? 'sichtbar' : 'nicht sichtbar'}</b></p>
           <button class="btn ghost" data-action="kontoTeilen" aria-pressed="${!!state.settings.teilen}">${state.settings.teilen ? 'Nicht mehr zeigen' : 'Auch zeigen'}</button></div>
+        <div class="card"><h2>KI-Prüfung beim Sprechen</h2>
+          <p class="small">Die KI-Prüfung ist <b>${GR.kiErlaubt(state.settings) ? 'eingeschaltet' : 'ausgeschaltet'}</b>.</p>
+          ${KI_TEXT}
+          <button class="btn ghost" data-action="kiSchalter" aria-pressed="${GR.kiErlaubt(state.settings)}">${GR.kiErlaubt(state.settings) ? 'Ausschalten' : 'Zustimmen und einschalten'}</button></div>
         ${datenschutz()}
         <div class="card"><h2>Konto löschen</h2><p class="small mute">Löscht dein Konto und den Lernstand darin. Der Stand auf diesem Gerät bleibt.</p>
           <button class="btn danger" data-action="kontoWeg">Konto löschen</button></div>`,
     }[p]()}`;
 }
 
+// What a user agrees to. Google's terms (ai.google.dev/gemini-api/terms, read 22.12.2026): outside the
+// EEA, Switzerland and the UK free use may improve Google's products, and users must be 18.
+const KI_TEXT = `<p class="small">Mit deinem Ja geht deine Aufnahme nach dem Sprechen an die KI Gemini von Google. Sie schreibt den Text ab und sucht Fehler.</p>
+  <p class="small">Die App löscht die Aufnahme bei Google gleich nach dem Abschreiben. Google kann Daten trotzdem eine Zeit lang speichern und sie außerhalb der EU auch zum Verbessern seiner Produkte nutzen.</p>
+  <p class="small mute">Sag nichts Geheimes. Nur ab 18 Jahren. Du kannst das jederzeit im Konto ausschalten.</p>`;
+
 const datenschutz = () => `<details class="card"><summary class="linkbtn">Was wird gespeichert?</summary>
-  <p class="small">In deinem Konto liegen deine E-Mail, dein Name, dein Lernstand (auch Mitschriften vom Sprechen, aber keine Tonaufnahmen) und deine Freundschaften.</p>
+  <p class="small">In deinem Konto liegen deine E-Mail, dein Name, dein Lernstand (auch Mitschriften und Fehler vom Sprechen, aber keine Tonaufnahmen) und deine Freundschaften.</p>
+  <p class="small">Tonaufnahmen gehen nur an Google (KI Gemini), wenn du der KI-Prüfung zugestimmt hast. Sonst schickt die App sie nirgendwohin.</p>
+  <p class="small">Die Mitschrift während der Aufnahme macht die Spracherkennung deines Handys. Je nach Gerät läuft sie über Apple oder Google.</p>
   <p class="small">Die Daten liegen bei Supabase auf einem Server in Frankfurt. Die Mail mit dem Code wird über Google verschickt.</p>
   <p class="small">Andere Nutzer sehen nur, was unter "Was Freunde sehen" steht, und erst, wenn beide zugestimmt haben. Kelvin betreibt die App und könnte technisch auf die Datenbank zugreifen.</p>
-  <p class="small">Du kannst dein Konto jederzeit in der App löschen. Dann ist alles davon weg.</p></details>`;
+  <p class="small">Du kannst dein Konto jederzeit in der App löschen. Dann ist alles weg, was im Konto liegt.</p></details>`;
 
 /* ---------- friends ---------- */
 const nPl = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -1895,7 +1907,9 @@ function finishTalk() {
 /* ---------- grammar of a talk ---------- */
 // The recording goes to the server (supabase/functions/grammatik): Gemini writes down exactly what
 // was said and finds the grammar errors. Each checked talk counts into progress.grammatik.
+// This is the only place that sends a recording away, so the consent is checked here.
 async function checkTalk(t) {
+  if (!O.signedIn(konto) || !GR.kiErlaubt(state.settings)) return;
   if (!t.audioBlob || t.gram?.loading) return;
   t.gram = { loading: true };
   if (talk === t && screen === 'sprechen') render();
@@ -1909,11 +1923,17 @@ async function checkTalk(t) {
   if (talk === t && screen === 'sprechen') render();
 }
 
+const setKi = v => { commit({ ...state, settings: { ...state.settings, ki: v } }); autoSync(); };
+
 const topicTitle = id => TOPICS.find(x => x.id === id)?.title || id;
 
 function gramCard(t) {
-  if (!O.signedIn(konto)) return '<div class="card"><p class="small mute">Mit Konto prüft die App nach jeder Aufnahme deine Grammatik.</p></div>';
+  if (!O.signedIn(konto)) return '<div class="card"><p class="small mute">Mit Konto kann eine KI nach jeder Aufnahme deine Grammatik prüfen, wenn du zustimmst.</p></div>';
   const g = t.gram;
+  if (!g && t.audioBlob && GR.kiOffen(state.settings)) return `<div class="card"><h2>Soll eine KI deine Grammatik prüfen?</h2>${KI_TEXT}
+    <button class="btn" data-action="kiJa">Ja, prüfen</button>
+    <button class="btn ghost" data-action="kiNein">Nein, nicht senden</button></div>`;
+  if (!g && !GR.kiErlaubt(state.settings)) return t.audioBlob ? '<div class="card"><p class="small mute">Die KI-Prüfung ist aus. Deine Aufnahme wurde nicht an die KI geschickt.</p><button class="linkbtn" data-action="kiFragen">Doch prüfen ›</button></div>' : '';
   if (!g) return t.audioBlob ? '<button class="btn ghost" data-action="talkGram">Grammatik prüfen</button>' : '';
   if (g.loading) return `<div class="card"><b class="small">Grammatik</b><p class="small mute">${g.loading === 'pruefen' ? 'Schritt 2 von 2: Fehler suchen ...' : 'Schritt 1 von 2: Aufnahme abschreiben ...'}</p></div>`;
   if (g.error) return `<div class="card"><b class="small">Grammatik</b><p class="small">${O.esc(g.error)}</p><button class="btn ghost" data-action="talkGram">Nochmal prüfen</button></div>`;
@@ -2177,6 +2197,10 @@ const actions = {
   ahmUndo() { actions.ahm(-1); },
   talkDone() { finishTalk(); },
   talkGram() { checkTalk(talk); },
+  kiJa() { setKi(true); checkTalk(talk); },
+  kiNein() { setKi(false); render(); },
+  kiFragen() { setKi(null); render(); },
+  kiSchalter() { setKi(!GR.kiErlaubt(state.settings)); toast(GR.kiErlaubt(state.settings) ? 'KI-Prüfung ist an' : 'KI-Prüfung ist aus'); render(); },
   gramOpen() { show('grammatik'); },
   talkAgain() {
     if (!talk.topic.begriffe) { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); return; }

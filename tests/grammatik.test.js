@@ -1,6 +1,8 @@
 import { assertEquals } from 'jsr:@std/assert@1';
 import { cleanErrors, judge, analyse, fileOk, THEMEN, MODEL_JUDGE } from '../supabase/functions/grammatik/lib.js';
 import { TOPICS } from '../js/content/wissen.js';
+import * as G from '../js/grammatik.js';
+import * as S from '../js/store.js';
 
 globalThis.GRAMMATIK_WAIT = 0;
 const T = 'Ich habe mit den Kunde gesprochen. Wir fahren in die Büro.';
@@ -130,4 +132,11 @@ Deno.test('the upload link is opened for the origin of the app', async () => {
   let h;
   const url = await startUpload(5000, 'audio/mp4', 'k', (u, init) => { h = init.headers; return Promise.resolve(new Response('{}', { headers: { 'x-goog-upload-url': 'https://up/x' } })); }, 'https://kelvinaiworks.github.io');
   assertEquals([url, h.Origin, h['X-Goog-Upload-Header-Content-Length']], ['https://up/x', 'https://kelvinaiworks.github.io', '5000']);
+});
+
+Deno.test('recordings may only be sent after a clear yes, and the answer survives the account', () => {
+  for (const s of [undefined, {}, { ki: null }, { ki: false }, { ki: 'true' }, { ki: 1 }]) assertEquals(G.kiErlaubt(s), false);
+  assertEquals(G.kiErlaubt({ ki: true }), true);
+  assertEquals([{}, { ki: null }, { ki: false }, { ki: true }].map(G.kiOffen), [true, true, false, false]);
+  for (const ki of [true, false]) assertEquals(O.fromAccount(O.forAccount({ ...S.emptyState(), settings: { lastMinutes: 15, ki } }, 'd')).settings.ki, ki);
 });
