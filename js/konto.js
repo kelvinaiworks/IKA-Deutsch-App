@@ -97,11 +97,18 @@ async function call(box, method, path, opts = {}, fetchFn = fetch) {
 }
 
 // The recording goes to the server function, which hands it to Gemini and does not keep it.
-export async function checkGrammar(box, blob, fetchFn = fetch) {
-  const r = await call(box, 'POST', '/functions/v1/grammatik', { raw: blob }, fetchFn);
-  if (r.ok && r.data && Array.isArray(r.data.fehler)) return { ok: true, transkript: r.data.transkript || '', fehler: r.data.fehler };
-  // Status 0 here mostly means the server gave up (time limit), not that the phone is offline.
-  return { ok: false, error: r.data?.error || (r.status === 0 ? 'Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.' : errorText(r.status, r.code)) };
+// Two requests (write down, then judge), because Safari gives up on one request after about 60 s.
+// A request that fails without an answer is tried once more. step(name) tells the screen what runs.
+export async function checkGrammar(box, blob, fetchFn = fetch, step = () => {}) {
+  const fail = r => ({ ok: false, error: r.data?.error || r.data?.message || (r.status === 0 ? 'Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.' : errorText(r.status, r.code)) });
+  const twice = async (path, opts) => { const r = await call(box, 'POST', path, opts, fetchFn); return r.status === 0 ? call(box, 'POST', path, opts, fetchFn) : r; };
+  step('hoeren');
+  const a = await twice('/functions/v1/grammatik?schritt=hoeren', { raw: blob });
+  if (!a.ok || typeof a.data?.transkript !== 'string') return fail(a);
+  step('pruefen');
+  const b = await twice('/functions/v1/grammatik?schritt=pruefen', { body: { text: a.data.transkript } });
+  if (!b.ok || !Array.isArray(b.data?.fehler)) return { ...fail(b), transkript: a.data.transkript };
+  return { ok: true, transkript: a.data.transkript, fehler: b.data.fehler };
 }
 
 export async function endSession(box, fetchFn = fetch) { await call(box, 'POST', '/auth/v1/logout?scope=local', {}, fetchFn); }

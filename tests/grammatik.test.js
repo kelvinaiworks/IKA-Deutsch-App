@@ -78,14 +78,21 @@ Deno.test('markText escapes and marks each wrong part', () => {
 
 import * as O from '../js/konto.js';
 
-Deno.test('checkGrammar sends the recording as it is, with the user token', async () => {
+Deno.test('checkGrammar: recording first, then the text, and one retry when no answer comes', async () => {
   let k = { ...O.emptyKonto(), access: 'tok', refresh: 'r', expiresAt: Date.now() + 3600e3 };
   const box = { get: () => k, set: x => { k = x; } };
   const blob = new Blob([new Uint8Array(2000)], { type: 'audio/mp4' });
-  let seen;
-  const ok = await O.checkGrammar(box, blob, (url, init) => { seen = [url, init.headers.Authorization, init.headers['Content-Type'], init.body]; return Promise.resolve(new Response(JSON.stringify({ transkript: T, fehler: F }))); });
-  assertEquals(seen, [O.BASE + '/functions/v1/grammatik', 'Bearer tok', 'audio/mp4', blob]);
-  assertEquals(ok, { ok: true, transkript: T, fehler: F });
+  const seen = [], steps = [];
+  let dropped = false;
+  const fake = (url, init) => {
+    seen.push([url.split('?')[1], init.headers.Authorization, init.headers['Content-Type'], init.body === blob ? 'blob' : init.body]);
+    if (url.endsWith('pruefen') && !dropped) { dropped = true; return Promise.reject(new TypeError('Load failed')); }
+    return Promise.resolve(new Response(JSON.stringify(url.endsWith('hoeren') ? { transkript: T } : { fehler: F })));
+  };
+  const ok = await O.checkGrammar(box, blob, fake, s => steps.push(s));
+  const text = JSON.stringify({ text: T });
+  assertEquals(seen, [['schritt=hoeren', 'Bearer tok', 'audio/mp4', 'blob'], ['schritt=pruefen', 'Bearer tok', 'application/json', text], ['schritt=pruefen', 'Bearer tok', 'application/json', text]]);
+  assertEquals([ok, steps], [{ ok: true, transkript: T, fehler: F }, ['hoeren', 'pruefen']]);
   const busy = await O.checkGrammar(box, blob, () => Promise.resolve(new Response(JSON.stringify({ error: 'Gemini ist gerade überlastet.' }), { status: 503 })));
   assertEquals(busy, { ok: false, error: 'Gemini ist gerade überlastet.' });
 });

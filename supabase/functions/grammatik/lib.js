@@ -72,8 +72,9 @@ const SCHEMA = {
 
 // Gemini is often busy (503) or just slow, the bigger model more than the small one. Then: try
 // again once, after that the next model in the list. Each call has its own time limit, and all of
-// it has to end well before Supabase stops the function (150 s on the free plan).
-export const CALL_MS = 25000, TOTAL_MS = 120000;
+// it has to end well before Safari on the iPhone gives up waiting (about 60 s, seen 22.12.).
+// That is also why hearing and judging are two requests from the app, each with its own budget.
+export const CALL_MS = 20000, TOTAL_MS = 50000;
 // Without 'low' the bigger model thinks for one to two minutes. The small one gets no setting.
 const forModel = (model, config) => model.includes('lite') ? config : { thinkingConfig: { thinkingLevel: 'low' }, ...config };
 
@@ -148,9 +149,10 @@ export async function judge(text, key, fetchFn = fetch, end = Infinity) {
   return cleanErrors(parsed.fehler, text);
 }
 
+export const budget = () => Date.now() + TOTAL_MS;
+
 export async function analyse(bytes, mime, key, fetchFn = fetch) {
-  const end = Date.now() + TOTAL_MS;
-  const transkript = await hear(bytes, mime, key, fetchFn, end);
-  const fehler = await judge(transkript, key, fetchFn, end);
+  const transkript = await hear(bytes, mime, key, fetchFn, budget());
+  const fehler = await judge(transkript, key, fetchFn, budget());
   return { transkript, fehler };
 }

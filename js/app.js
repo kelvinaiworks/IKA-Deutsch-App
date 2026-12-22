@@ -1899,7 +1899,7 @@ async function checkTalk(t) {
   if (!t.audioBlob || t.gram?.loading) return;
   t.gram = { loading: true };
   if (talk === t && screen === 'sprechen') render();
-  const r = await O.checkGrammar(box, t.audioBlob);
+  const r = await O.checkGrammar(box, t.audioBlob, fetch, s => { t.gram = { loading: s }; if (talk === t && screen === 'sprechen') render(); });
   if (!r.ok) t.gram = { error: r.error };
   else {
     t.gram = { transkript: r.transkript, fehler: r.fehler };
@@ -1915,7 +1915,7 @@ function gramCard(t) {
   if (!O.signedIn(konto)) return '<div class="card"><p class="small mute">Mit Konto prüft die App nach jeder Aufnahme deine Grammatik.</p></div>';
   const g = t.gram;
   if (!g) return t.audioBlob ? '<button class="btn ghost" data-action="talkGram">Grammatik prüfen</button>' : '';
-  if (g.loading) return '<div class="card"><b class="small">Grammatik</b><p class="small mute">Wird geprüft, das dauert etwa 10 Sekunden ...</p></div>';
+  if (g.loading) return `<div class="card"><b class="small">Grammatik</b><p class="small mute">${g.loading === 'pruefen' ? 'Schritt 2 von 2: Fehler suchen ...' : 'Schritt 1 von 2: Aufnahme abschreiben ...'}</p></div>`;
   if (g.error) return `<div class="card"><b class="small">Grammatik</b><p class="small">${O.esc(g.error)}</p><button class="btn ghost" data-action="talkGram">Nochmal prüfen</button></div>`;
   return `<div class="card"><b class="small">Grammatik: ${g.fehler.length ? nPl(g.fehler.length, 'Fehler', 'Fehler') : 'keine Fehler gefunden'}</b>
     ${g.fehler.map(f => `<div class="gfehler">
