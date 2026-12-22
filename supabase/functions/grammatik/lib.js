@@ -137,11 +137,13 @@ export function cleanErrors(list, text) {
 // The recording does not pass through Supabase: uploads there hang above about 450 KB (22.12.),
 // an iPhone minute is 1.4 MB. So the server opens a one-time upload link at Google, the app sends
 // the file straight there (the link carries no key), and the server then names the file to Gemini.
-export async function startUpload(size, mime, key, fetchFn = fetch) {
+// origin: the web page the app runs on. Google answers the upload from the browser only to the
+// origin the link was opened for, without it Safari blocks the answer ("Load failed", 22.12.).
+export async function startUpload(size, mime, key, fetchFn = fetch, origin = '') {
   const res = await fetchFn(`${API}/upload/v1beta/files`, {
     method: 'POST',
     headers: {
-      'x-goog-api-key': key, 'Content-Type': 'application/json',
+      'x-goog-api-key': key, 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}),
       'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
       'X-Goog-Upload-Header-Content-Length': String(size), 'X-Goog-Upload-Header-Content-Type': mime,
     },

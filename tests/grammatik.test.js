@@ -124,3 +124,10 @@ Deno.test('checkGrammar does not send a recording that would hang at Supabase', 
   const r = await O.checkGrammar(box, new Blob([new Uint8Array(O.MAX_UPLOAD + 1)], { type: 'audio/mp4' }), () => { sent++; });
   assertEquals([r.ok, sent, r.error.includes('zu groß')], [false, 0, true]);
 });
+
+import { startUpload } from '../supabase/functions/grammatik/lib.js';
+Deno.test('the upload link is opened for the origin of the app', async () => {
+  let h;
+  const url = await startUpload(5000, 'audio/mp4', 'k', (u, init) => { h = init.headers; return Promise.resolve(new Response('{}', { headers: { 'x-goog-upload-url': 'https://up/x' } })); }, 'https://kelvinaiworks.github.io');
+  assertEquals([url, h.Origin, h['X-Goog-Upload-Header-Content-Length']], ['https://up/x', 'https://kelvinaiworks.github.io', '5000']);
+});

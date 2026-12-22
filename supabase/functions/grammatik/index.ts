@@ -42,7 +42,7 @@ Deno.serve(async req => {
       const size = Number(body.size);
       if (!(size >= 1000)) return answer(400, { error: 'Die Aufnahme ist leer.' });
       if (size > MAX_BYTES) return answer(413, { error: 'Die Aufnahme ist zu lang.' });
-      return answer(200, { upload: await startUpload(size, mime, key) });
+      return answer(200, { upload: await startUpload(size, mime, key, fetch, req.headers.get('origin') || '') });
     }
     if (schritt !== 'hoeren' || !fileOk(body.datei)) return answer(400, { error: 'Unbekannter Schritt.' });
     try { return answer(200, { transkript: await hear(body.datei, mime, key, fetch, budget()) }); }
