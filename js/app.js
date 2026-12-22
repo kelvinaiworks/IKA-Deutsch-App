@@ -1786,10 +1786,7 @@ async function startAudio(o, { screen: where, onStart, onReady }) {
     const analyser = ctx.createAnalyser(); analyser.fftSize = 2048;
     ctx.createMediaStreamSource(stream).connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
-    // Speech quality is enough: Supabase lets uploads over about 450 KB hang (tested 22.12.), and at
-    // 24 kbit/s two minutes stay under 400 KB. Gemini wrote the test recording down just as exactly.
-    let mr;
-    try { mr = new MediaRecorder(stream, { audioBitsPerSecond: 24000 }); } catch (_) { mr = new MediaRecorder(stream); }
+    const mr = new MediaRecorder(stream);
     audio = { o, where, onReady, stream, ctx, analyser, mr, chunks: [], rec: null, recWanted: true, restarts: 0, finalText: '', lastInterim: '' };
     o.frames = []; o.startedAt = Date.now(); onStart();
     const a = audio;

@@ -43,13 +43,12 @@ export function errorText(status, code = '') {
   return `Das hat nicht geklappt (Fehler ${status}). Versuch es später noch mal.`;
 }
 
-// raw: a Blob sent as it is (the recording for the grammar check), instead of JSON.
-async function http(fetchFn, method, path, { token, body, prefer, raw } = {}) {
+async function http(fetchFn, method, path, { token, body, prefer } = {}) {
   try {
     const r = await fetchFn(BASE + path, {
       method,
-      headers: { apikey: KEY, 'Content-Type': raw ? raw.type || 'audio/mp4' : 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(prefer ? { Prefer: prefer } : {}) },
-      ...(raw ? { body: raw } : body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { apikey: KEY, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(prefer ? { Prefer: prefer } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const data = await r.json().catch(() => null);
     return { ok: r.ok, status: r.status, data, code: data?.code === 'P0001' ? data.message : data?.error_code || data?.code || '' };
@@ -99,17 +98,27 @@ async function call(box, method, path, opts = {}, fetchFn = fetch) {
 // The recording goes to the server function, which hands it to Gemini and does not keep it.
 // Two requests (write down, then judge), because Safari gives up on one request after about 60 s.
 // A request that fails without an answer is tried once more. step(name) tells the screen what runs.
-export const MAX_UPLOAD = 440000;
+export const MAX_UPLOAD = 8 * 1024 * 1024;   // same as MAX_BYTES on the server
 export async function checkGrammar(box, blob, fetchFn = fetch, step = () => {}) {
   // Without an answer the message says where and when it broke off, so that a screenshot shows the cause.
   let n = 0, t0 = Date.now();
   const where = r => ` (Schritt ${n}, nach ${Math.round((Date.now() - t0) / 1000)} s${r.net ? `: ${r.net}` : ''})`;
   const fail = r => ({ ok: false, error: r.data?.error || r.data?.message || (r.status === 0 ? 'Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.' + where(r) : errorText(r.status, r.code)) });
   const twice = async (path, opts) => { n++; t0 = Date.now(); const r = await call(box, 'POST', path, opts, fetchFn); return r.status === 0 ? call(box, 'POST', path, opts, fetchFn) : r; };
-  // Larger uploads hang at Supabase instead of failing, so they are not sent at all.
   if (blob.size > MAX_UPLOAD) return { ok: false, error: `Die Aufnahme ist zu groß für die Prüfung (${Math.round(blob.size / 1000)} KB, höchstens ${MAX_UPLOAD / 1000} KB).` };
+  const mime = (blob.type || 'audio/mp4').split(';')[0];
   step('hoeren');
-  const a = await twice('/functions/v1/grammatik?schritt=hoeren', { raw: blob });
+  // 1. The server opens an upload link at Google. 2. The recording goes straight there: uploads
+  // through Supabase hang above about 450 KB. 3. The server lets Gemini write down that file.
+  const s = await twice('/functions/v1/grammatik?schritt=start', { body: { size: blob.size, mime } });
+  if (!s.ok || typeof s.data?.upload !== 'string') return fail(s);
+  let datei;
+  try {
+    const u = await fetchFn(s.data.upload, { method: 'POST', headers: { 'X-Goog-Upload-Command': 'upload, finalize', 'X-Goog-Upload-Offset': '0', 'Content-Type': mime }, body: blob });
+    datei = (await u.json().catch(() => null))?.file?.name;
+    if (!u.ok || !datei) return { ok: false, error: `Das Hochladen hat nicht geklappt (Fehler ${u.status}).` };
+  } catch (e) { return fail({ status: 0, net: String(e?.message || e) }); }
+  const a = await twice('/functions/v1/grammatik?schritt=hoeren', { body: { datei, mime } });
   if (!a.ok || typeof a.data?.transkript !== 'string') return fail(a);
   step('pruefen');
   const b = await twice('/functions/v1/grammatik?schritt=pruefen', { body: { text: a.data.transkript } });

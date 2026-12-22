@@ -1,5 +1,5 @@
 import { assertEquals } from 'jsr:@std/assert@1';
-import { cleanErrors, judge, analyse, THEMEN, MODEL_JUDGE } from '../supabase/functions/grammatik/lib.js';
+import { cleanErrors, judge, analyse, fileOk, THEMEN, MODEL_JUDGE } from '../supabase/functions/grammatik/lib.js';
 import { TOPICS } from '../js/content/wissen.js';
 
 globalThis.GRAMMATIK_WAIT = 0;
@@ -34,17 +34,21 @@ Deno.test('busy Gemini is tried again, then a 503 goes to the app', async () => 
   assertEquals([calls, err.status], [2 * MODEL_JUDGE.length, 503]);
 });
 
-Deno.test('analyse: transcript first, then the judged errors', async () => {
+Deno.test('analyse: Gemini hears the uploaded file, then the text is judged', async () => {
   const seen = [];
   const fake = (url, init) => {
     const body = JSON.parse(init.body);
-    seen.push([url.split('/models/')[1].split(':')[0], init.headers['x-goog-api-key'], !!body.contents[0].parts[1]?.inline_data]);
+    seen.push([url.split('/models/')[1].split(':')[0], init.headers['x-goog-api-key'], body.contents[0].parts[1]?.file_data?.file_uri || null]);
     return seen.length === 1 ? reply(200, T)
       : reply(200, JSON.stringify({ fehler: [{ falsch: 'in die Büro', richtig: 'in das Büro', thema: 'genus', erklaerung: 'Büro ist sächlich.' }] }));
   };
-  const r = await analyse(new Uint8Array([1, 2, 3]), 'audio/mp4', 'geheim', fake);
-  assertEquals(seen, [['gemini-flash-lite-latest', 'geheim', true], ['gemini-3-flash-preview', 'geheim', false]]);
+  const r = await analyse('files/abc', 'audio/mp4', 'geheim', fake);
+  assertEquals(seen, [['gemini-flash-lite-latest', 'geheim', 'https://generativelanguage.googleapis.com/v1beta/files/abc'], ['gemini-3-flash-preview', 'geheim', null]]);
   assertEquals(r, { transkript: T, fehler: [{ falsch: 'in die Büro', richtig: 'in das Büro', thema: 'genus', erklaerung: 'Büro ist sächlich.' }] });
+});
+
+Deno.test('only names of uploaded files are accepted', () => {
+  assertEquals(['files/abc-12', 'files/../x', 'https://x', ''].map(fileOk), [true, false, false, false]);
 });
 
 import * as G2 from '../js/grammatik.js';
@@ -78,20 +82,29 @@ Deno.test('markText escapes and marks each wrong part', () => {
 
 import * as O from '../js/konto.js';
 
-Deno.test('checkGrammar: recording first, then the text, and one retry when no answer comes', async () => {
+Deno.test('checkGrammar: upload link, recording straight to Google, hear, judge; one retry without answer', async () => {
   let k = { ...O.emptyKonto(), access: 'tok', refresh: 'r', expiresAt: Date.now() + 3600e3 };
   const box = { get: () => k, set: x => { k = x; } };
-  const blob = new Blob([new Uint8Array(2000)], { type: 'audio/mp4' });
+  const blob = new Blob([new Uint8Array(2000)], { type: 'audio/mp4;codecs=mp4a' });
   const seen = [], steps = [];
   let dropped = false;
+  const json = x => Promise.resolve(new Response(JSON.stringify(x)));
   const fake = (url, init) => {
-    seen.push([url.split('?')[1], init.headers.Authorization, init.headers['Content-Type'], init.body === blob ? 'blob' : init.body]);
-    if (url.endsWith('pruefen') && !dropped) { dropped = true; return Promise.reject(new TypeError('Load failed')); }
-    return Promise.resolve(new Response(JSON.stringify(url.endsWith('hoeren') ? { transkript: T } : { fehler: F })));
+    if (url.startsWith('https://up.example')) { seen.push(['google', init.headers.Authorization, init.headers['X-Goog-Upload-Command'], init.body === blob]); return json({ file: { name: 'files/abc' } }); }
+    seen.push([url.split('?')[1], init.headers.Authorization, JSON.parse(init.body)]);
+    if (url.endsWith('start')) return json({ upload: 'https://up.example/x?upload_id=1' });
+    if (url.endsWith('hoeren')) return json({ transkript: T });
+    if (!dropped) { dropped = true; return Promise.reject(new TypeError('Load failed')); }
+    return json({ fehler: F });
   };
   const ok = await O.checkGrammar(box, blob, fake, s => steps.push(s));
-  const text = JSON.stringify({ text: T });
-  assertEquals(seen, [['schritt=hoeren', 'Bearer tok', 'audio/mp4', 'blob'], ['schritt=pruefen', 'Bearer tok', 'application/json', text], ['schritt=pruefen', 'Bearer tok', 'application/json', text]]);
+  assertEquals(seen, [
+    ['schritt=start', 'Bearer tok', { size: 2000, mime: 'audio/mp4' }],
+    ['google', undefined, 'upload, finalize', true],
+    ['schritt=hoeren', 'Bearer tok', { datei: 'files/abc', mime: 'audio/mp4' }],
+    ['schritt=pruefen', 'Bearer tok', { text: T }],
+    ['schritt=pruefen', 'Bearer tok', { text: T }],
+  ]);
   assertEquals([ok, steps], [{ ok: true, transkript: T, fehler: F }, ['hoeren', 'pruefen']]);
   const busy = await O.checkGrammar(box, blob, () => Promise.resolve(new Response(JSON.stringify({ error: 'Gemini ist gerade überlastet.' }), { status: 503 })));
   assertEquals(busy, { ok: false, error: 'Gemini ist gerade überlastet.' });

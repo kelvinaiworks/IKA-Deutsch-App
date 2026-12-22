@@ -1,9 +1,11 @@
-// Supabase Edge Function "grammatik", two steps so that neither takes long enough for Safari to give up:
-// ?schritt=hoeren  body = the recording   -> { transkript }
-// ?schritt=pruefen body = { text }        -> { fehler }
+// Supabase Edge Function "grammatik". Short steps, so that none takes long enough for Safari to give up,
+// and the recording itself goes from the app straight to Google (lib.js: startUpload):
+// ?schritt=start   { size, mime }   -> { upload }      one-time upload link at Google
+// ?schritt=hoeren  { datei, mime }  -> { transkript }  datei = 'files/...' from Google's upload answer
+// ?schritt=pruefen { text }         -> { fehler }
 // Only signed-in users get through: Supabase checks the token before this code runs (verify_jwt), and the role check below shuts out the public key.
 // The Gemini key is the secret GEMINI_KEY, set in the dashboard. Recordings are not stored.
-import { hear, judge, budget, MAX_BYTES } from './lib.js';
+import { startUpload, hear, judge, budget, deleteFile, fileOk, MAX_BYTES } from './lib.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -33,12 +35,18 @@ Deno.serve(async req => {
       const text = String((await req.json().catch(() => ({}))).text || '').slice(0, 6000);
       return answer(200, { fehler: await judge(text, key, fetch, budget()) });
     }
-    const mime = (req.headers.get('content-type') || 'audio/mp4').split(';')[0];
+    const body = await req.json().catch(() => ({}));
+    const mime = String(body.mime || 'audio/mp4').split(';')[0];
     if (!mime.startsWith('audio/')) return answer(415, { error: 'Nur Tonaufnahmen.' });
-    const bytes = new Uint8Array(await req.arrayBuffer());
-    if (bytes.length < 1000) return answer(400, { error: 'Die Aufnahme ist leer.' });
-    if (bytes.length > MAX_BYTES) return answer(413, { error: 'Die Aufnahme ist zu lang.' });
-    return answer(200, { transkript: await hear(bytes, mime, key, fetch, budget()) });
+    if (schritt === 'start') {
+      const size = Number(body.size);
+      if (!(size >= 1000)) return answer(400, { error: 'Die Aufnahme ist leer.' });
+      if (size > MAX_BYTES) return answer(413, { error: 'Die Aufnahme ist zu lang.' });
+      return answer(200, { upload: await startUpload(size, mime, key) });
+    }
+    if (schritt !== 'hoeren' || !fileOk(body.datei)) return answer(400, { error: 'Unbekannter Schritt.' });
+    try { return answer(200, { transkript: await hear(body.datei, mime, key, fetch, budget()) }); }
+    finally { await deleteFile(body.datei, key); }
   } catch (err) {
     const e = err as { status?: number; message?: string };
     return answer(e.status || 500, { error: e.status === 503 ? 'Gemini ist gerade überlastet. Versuch es gleich noch einmal.' : e.message || 'Fehler' });

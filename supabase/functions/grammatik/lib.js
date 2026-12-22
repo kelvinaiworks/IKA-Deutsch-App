@@ -8,7 +8,8 @@ export const MODEL_HEAR = 'gemini-flash-lite-latest';
 // ("von meines Chefs"). Several, because each has its own small free daily limit and they are
 // often busy. Test 22.12.: 3-flash-preview 12 s and 11 of 11, 3.6-flash 42 s and 11 of 11.
 export const MODEL_JUDGE = ['gemini-3-flash-preview', 'gemini-3.6-flash', 'gemini-flash-latest'];
-export const MAX_BYTES = 4 * 1024 * 1024;   // about 4 minutes of iPhone audio
+export const MAX_BYTES = 8 * 1024 * 1024;   // about 5 minutes of iPhone audio (about 190 kbit/s)
+const API = 'https://generativelanguage.googleapis.com';
 
 // The topics of the app (js/content/wissen.js) that a spoken grammar error can belong to.
 // The app links each error to the explanation of its topic and counts errors per topic.
@@ -133,10 +134,33 @@ export function cleanErrors(list, text) {
   ).map(f => ({ falsch: f.falsch.trim(), richtig: f.richtig.trim(), thema: f.thema, erklaerung: String(f.erklaerung || '').trim().slice(0, 200) }));
 }
 
-export async function hear(bytes, mime, key, fetchFn = fetch, end = Infinity) {
-  let bin = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  const text = await gemini([MODEL_HEAR, 'gemini-flash-latest'], [{ text: HEAR }, { inline_data: { mime_type: mime, data: btoa(bin) } }], key, fetchFn, {}, end);
+// The recording does not pass through Supabase: uploads there hang above about 450 KB (22.12.),
+// an iPhone minute is 1.4 MB. So the server opens a one-time upload link at Google, the app sends
+// the file straight there (the link carries no key), and the server then names the file to Gemini.
+export async function startUpload(size, mime, key, fetchFn = fetch) {
+  const res = await fetchFn(`${API}/upload/v1beta/files`, {
+    method: 'POST',
+    headers: {
+      'x-goog-api-key': key, 'Content-Type': 'application/json',
+      'X-Goog-Upload-Protocol': 'resumable', 'X-Goog-Upload-Command': 'start',
+      'X-Goog-Upload-Header-Content-Length': String(size), 'X-Goog-Upload-Header-Content-Type': mime,
+    },
+    body: JSON.stringify({ file: { display_name: 'aufnahme' } }),
+    signal: AbortSignal.timeout(CALL_MS),
+  });
+  const url = res.headers.get('x-goog-upload-url');
+  if (!res.ok || !url) { const err = new Error(`Upload-Start ${res.status}`); err.status = res.status === 429 ? 429 : 503; throw err; }
+  return url;
+}
+
+export const fileOk = name => /^files\/[a-z0-9-]{1,64}$/.test(String(name));
+
+export async function deleteFile(name, key, fetchFn = fetch) {
+  try { await fetchFn(`${API}/v1beta/${name}`, { method: 'DELETE', headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(5000) }); } catch (_) { /* Google deletes it after 48 h anyway */ }
+}
+
+export async function hear(name, mime, key, fetchFn = fetch, end = Infinity) {
+  const text = await gemini([MODEL_HEAR, 'gemini-flash-latest'], [{ text: HEAR }, { file_data: { mime_type: mime, file_uri: `${API}/v1beta/${name}` } }], key, fetchFn, {}, end);
   // Invisible joiners from the model would hide a wrong part from cleanErrors.
   return text.replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/[ \t]+/g, ' ');
 }
@@ -151,8 +175,8 @@ export async function judge(text, key, fetchFn = fetch, end = Infinity) {
 
 export const budget = () => Date.now() + TOTAL_MS;
 
-export async function analyse(bytes, mime, key, fetchFn = fetch) {
-  const transkript = await hear(bytes, mime, key, fetchFn, budget());
+export async function analyse(name, mime, key, fetchFn = fetch) {
+  const transkript = await hear(name, mime, key, fetchFn, budget());
   const fehler = await judge(transkript, key, fetchFn, budget());
   return { transkript, fehler };
 }
