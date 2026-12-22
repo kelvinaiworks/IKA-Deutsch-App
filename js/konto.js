@@ -23,6 +23,12 @@ export function loadKonto(storage = globalThis.localStorage) {
 export function saveKonto(k, storage = globalThis.localStorage) { storage.setItem(KONTO_KEY, JSON.stringify(k)); }
 
 export const signedIn = k => !!k.refresh;
+// The AI check is only open for accounts that carry the mark from tools/konten/03-ki.sql. The server checks it again.
+export function kiFrei(k) {
+  if (!signedIn(k)) return false;
+  try { return JSON.parse(atob(k.access.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).app_metadata?.ki === true; }
+  catch (_) { return false; }
+}
 // iOS may close the app while the code is being looked up in the mail app. The address is kept for that.
 export const waitingFor = (k, now = Date.now()) => !signedIn(k) && k.waiting && now - k.waiting.at < CODE_LIFE ? k.waiting.email : '';
 export const signOut = k => ({ ...emptyKonto(), owner: k.owner, rev: k.rev, dirty: k.dirty, device: k.device });

@@ -113,3 +113,10 @@ Deno.test('without an invitation no account is created, and errors of the databa
   assertEquals([bad.neu, bad.error], [false, 'Der Einladungscode stimmt nicht oder ist abgelaufen.']);
   assertEquals(sent[1].data, { einladung: 'FFFFF00000' });
 });
+
+Deno.test('the AI check is only open with the mark in the token', () => {
+  const k = claims => ({ ...user, access: `h.${btoa(JSON.stringify(claims)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')}.s` });
+  assertEquals(O.kiFrei(k({ app_metadata: { ki: true } })), true);
+  for (const c of [{}, { app_metadata: {} }, { app_metadata: { ki: 'true' } }, { user_metadata: { ki: true } }]) assertEquals(O.kiFrei(k(c)), false);
+  assertEquals([O.kiFrei(user), O.kiFrei(O.emptyKonto()), O.kiFrei({ ...k({ app_metadata: { ki: true } }), refresh: '' })], [false, false, false]);
+});

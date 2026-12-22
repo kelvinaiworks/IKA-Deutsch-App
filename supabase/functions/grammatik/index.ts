@@ -4,7 +4,7 @@
 // ?schritt=hoeren  { datei, mime }  -> { transkript }  datei = 'files/...' from Google's upload answer
 // ?schritt=pruefen { text }         -> { fehler }
 // ?schritt=ueben   { fehler }       -> { liste }       per error { echt, uebungen }
-// Only signed-in users get through: Supabase checks the token before this code runs (verify_jwt), and the role check below shuts out the public key.
+// Only signed-in users get through: Supabase checks the token before this code runs (verify_jwt), and the check below lets only accounts with the AI mark in.
 // The Gemini key is the secret GEMINI_KEY, set in the dashboard. Recordings are not stored.
 import { startUpload, hear, judge, budget, deleteFile, fileOk, exercises, MAX_BYTES, MAX_FEHLER } from './lib.js';
 
@@ -16,17 +16,20 @@ const CORS = {
 const answer = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
-function role(req: Request) {
+function claims(req: Request) {
   try {
     const part = (req.headers.get('authorization') || '').split('.')[1];
-    return JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))).role;
-  } catch (_) { return ''; }
+    return JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+  } catch (_) { return {}; }
 }
 
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return answer(405, { error: 'Nur POST.' });
-  if (role(req) !== 'authenticated') return answer(401, { error: 'Bitte anmelden.' });
+  const user = claims(req);
+  if (user.role !== 'authenticated') return answer(401, { error: 'Bitte anmelden.' });
+  // The mark is set by hand (tools/konten/03-ki.sql). Google's free tier is not allowed for other users in the EU.
+  if (user.app_metadata?.ki !== true) return answer(403, { error: 'Die KI-Prüfung ist für dein Konto nicht frei. Ist sie es doch, versuch es in einer Stunde noch mal.' });
   const key = Deno.env.get('GEMINI_KEY');
   if (!key) return answer(500, { error: 'GEMINI_KEY fehlt auf dem Server.' });
 

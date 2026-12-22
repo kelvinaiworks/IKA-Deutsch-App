@@ -469,11 +469,11 @@ function fortschritt() {
       ${ic('right', 'chev')}
     </button>
     ${speakCurves() || '<div class="card"><h2>Sprechen</h2><p class="small mute">Noch keine Aufnahme. Nach der ersten siehst du hier deine Füllwörter, Pausen und dein Tempo.</p><button class="btn" data-action="talkStart">Erste Aufnahme</button></div>'}
-    <button class="card cardbtn" data-action="gramOpen">
+    ${O.kiFrei(konto) || state.progress.grammatik?.runs?.length ? `<button class="card cardbtn" data-action="gramOpen">
       <h2 style="margin:0">Grammatik beim Sprechen</h2>
       <span class="small mute">${(() => { const g = GR.stats(state.progress.grammatik, today()); return g.runs ? `${nPl(g.fehler, 'Fehler', 'Fehler')} in 30 Tagen${g.themen[0] ? `, am häufigsten: ${O.esc(topicTitle(g.themen[0].thema))}` : ''}` : 'Deine häufigsten Fehler aus den Aufnahmen'; })()}</span>
       ${ic('right', 'chev')}
-    </button>
+    </button>` : ''}
     <button class="card cardbtn" data-action="skala">
       <h2 style="margin:0">Lesetempo</h2>
       <span class="small mute">Skala und Verlauf, leise und laut</span>
@@ -646,7 +646,7 @@ function kontoSeite() {
           <input class="search" id="kMail" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" required>
           ${msg}<button class="btn">Code schicken</button>
         </form>
-        <p class="small mute">In deinem Konto liegt dein Lernstand. Tonaufnahmen kommen nicht ins Konto. Eine KI prüft sie nur, wenn du zustimmst.</p>`,
+        <p class="small mute">In deinem Konto liegt dein Lernstand. Tonaufnahmen kommen nicht ins Konto. Ohne deine Zustimmung schickt die App sie nirgendwohin.</p>`,
       einladung: () => `<h1>Neues Konto</h1>
         <form class="card" data-form="kontoEinladung">
           <p class="small"><b>${O.esc(neuMail)}</b> hat noch kein Konto. Mit einem Einladungscode kannst du eins anlegen.</p>
@@ -685,10 +685,10 @@ function kontoSeite() {
           <p class="small">Immer: Name, Streak, Übungszeit, XP, Rang und Lernstand.</p>
           <p class="small">Schwachstellen, Lesetempo und Füllwörter: <b>${state.settings.teilen ? 'sichtbar' : 'nicht sichtbar'}</b></p>
           <button class="btn ghost" data-action="kontoTeilen" aria-pressed="${!!state.settings.teilen}">${state.settings.teilen ? 'Nicht mehr zeigen' : 'Auch zeigen'}</button></div>
-        <div class="card"><h2>KI-Prüfung beim Sprechen</h2>
+        ${O.kiFrei(konto) ? `<div class="card"><h2>KI-Prüfung beim Sprechen</h2>
           <p class="small">Die KI-Prüfung ist <b>${GR.kiErlaubt(state.settings) ? 'eingeschaltet' : 'ausgeschaltet'}</b>.</p>
           ${KI_TEXT}
-          <button class="btn ghost" data-action="kiSchalter" aria-pressed="${GR.kiErlaubt(state.settings)}">${GR.kiErlaubt(state.settings) ? 'Ausschalten' : 'Zustimmen und einschalten'}</button></div>
+          <button class="btn ghost" data-action="kiSchalter" aria-pressed="${GR.kiErlaubt(state.settings)}">${GR.kiErlaubt(state.settings) ? 'Ausschalten' : 'Zustimmen und einschalten'}</button></div>` : ''}
         ${datenschutz()}
         <div class="card"><h2>Konto löschen</h2><p class="small mute">Löscht dein Konto und den Lernstand darin. Der Stand auf diesem Gerät bleibt.</p>
           <button class="btn danger" data-action="kontoWeg">Konto löschen</button></div>`,
@@ -703,7 +703,7 @@ const KI_TEXT = `<p class="small">Mit deinem Ja geht deine Aufnahme nach dem Spr
 
 const datenschutz = () => `<details class="card"><summary class="linkbtn">Was wird gespeichert?</summary>
   <p class="small">In deinem Konto liegen deine E-Mail, dein Name, dein Lernstand (auch Mitschriften und Fehler vom Sprechen, aber keine Tonaufnahmen) und deine Freundschaften.</p>
-  <p class="small">Tonaufnahmen gehen nur an Google (KI Gemini), wenn du der KI-Prüfung zugestimmt hast. Sonst schickt die App sie nirgendwohin.</p>
+  <p class="small">Die KI-Prüfung von Tonaufnahmen (Google Gemini) ist nicht für alle Konten offen. Aufnahmen gehen nur dorthin, wenn sie für dein Konto frei ist und du zugestimmt hast. Sonst schickt die App sie nirgendwohin.</p>
   <p class="small">Die Mitschrift während der Aufnahme macht die Spracherkennung deines Handys. Je nach Gerät läuft sie über Apple oder Google.</p>
   <p class="small">Die Daten liegen bei Supabase auf einem Server in Frankfurt. Die Mail mit dem Code wird über Google verschickt.</p>
   <p class="small">Andere Nutzer sehen nur, was unter "Was Freunde sehen" steht, und erst, wenn beide zugestimmt haben. Kelvin betreibt die App und könnte technisch auf die Datenbank zugreifen.</p>
@@ -1917,7 +1917,7 @@ function finishTalk() {
 // was said and finds the grammar errors. Each checked talk counts into progress.grammatik.
 // This is the only place that sends a recording away, so the consent is checked here.
 async function checkTalk(t) {
-  if (!O.signedIn(konto) || !GR.kiErlaubt(state.settings)) return;
+  if (!O.kiFrei(konto) || !GR.kiErlaubt(state.settings)) return;
   if (!t.audioBlob || t.gram?.loading) return;
   t.gram = { loading: true };
   if (talk === t && screen === 'sprechen') render();
@@ -1936,7 +1936,7 @@ async function checkTalk(t) {
 // real ones bring sentences to practise. Also reachable by button for errors from before.
 let ueb = {};
 async function buildExercises(t) {
-  if (ueb.loading || !O.signedIn(konto) || !GR.kiErlaubt(state.settings)) return;
+  if (ueb.loading || !O.kiFrei(konto) || !GR.kiErlaubt(state.settings)) return;
   ueb = { loading: true };
   const show = () => { if (screen === 'grammatik' || (t && talk === t && screen === 'sprechen')) render(); };
   show();
@@ -1960,7 +1960,7 @@ function uebCard(main) {
   if (ueb.loading) return '<p class="small mute">Prüfe die Fehler ein zweites Mal und schreibe Übungen dazu ...</p>';
   return `${n ? `<button class="${btn}" data-action="gramUeben">Daraus üben (${nPl(n, 'Satz', 'Sätze')})</button>` : ''}
     ${ueb.error ? `<p class="small">Übungen: ${O.esc(ueb.error)}</p>` : ''}
-    ${open && O.signedIn(konto) && GR.kiErlaubt(state.settings) ? `<button class="${n ? 'linkbtn' : btn}" data-action="gramHolen">${n ? 'Neue Übungen holen ›' : 'Übungen daraus machen'}</button>` : ''}`;
+    ${open && O.kiFrei(konto) && GR.kiErlaubt(state.settings) ? `<button class="${n ? 'linkbtn' : btn}" data-action="gramHolen">${n ? 'Neue Übungen holen ›' : 'Übungen daraus machen'}</button>` : ''}`;
 }
 
 const setKi = v => { commit({ ...state, settings: { ...state.settings, ki: v } }); autoSync(); };
@@ -1968,7 +1968,7 @@ const setKi = v => { commit({ ...state, settings: { ...state.settings, ki: v } }
 const topicTitle = id => TOPICS.find(x => x.id === id)?.title || id;
 
 function gramCard(t) {
-  if (!O.signedIn(konto)) return '<div class="card"><p class="small mute">Mit Konto kann eine KI nach jeder Aufnahme deine Grammatik prüfen, wenn du zustimmst.</p></div>';
+  if (!O.kiFrei(konto)) return '';
   const g = t.gram;
   if (!g && t.audioBlob && GR.kiOffen(state.settings)) return `<div class="card"><h2>Soll eine KI deine Grammatik prüfen?</h2>${KI_TEXT}
     <button class="btn" data-action="kiJa">Ja, prüfen</button>
