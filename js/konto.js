@@ -53,7 +53,7 @@ async function http(fetchFn, method, path, { token, body, prefer, raw } = {}) {
     });
     const data = await r.json().catch(() => null);
     return { ok: r.ok, status: r.status, data, code: data?.code === 'P0001' ? data.message : data?.error_code || data?.code || '' };
-  } catch (_) { return { ok: false, status: 0, data: null, code: '' }; }
+  } catch (e) { return { ok: false, status: 0, data: null, code: '', net: String(e?.message || e) }; }
 }
 
 /* ---------- signing in ---------- */
@@ -100,8 +100,11 @@ async function call(box, method, path, opts = {}, fetchFn = fetch) {
 // Two requests (write down, then judge), because Safari gives up on one request after about 60 s.
 // A request that fails without an answer is tried once more. step(name) tells the screen what runs.
 export async function checkGrammar(box, blob, fetchFn = fetch, step = () => {}) {
-  const fail = r => ({ ok: false, error: r.data?.error || r.data?.message || (r.status === 0 ? 'Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.' : errorText(r.status, r.code)) });
-  const twice = async (path, opts) => { const r = await call(box, 'POST', path, opts, fetchFn); return r.status === 0 ? call(box, 'POST', path, opts, fetchFn) : r; };
+  // Without an answer the message says where and when it broke off, so that a screenshot shows the cause.
+  let n = 0, t0 = Date.now();
+  const where = r => ` (Schritt ${n}, nach ${Math.round((Date.now() - t0) / 1000)} s${r.net ? `: ${r.net}` : ''})`;
+  const fail = r => ({ ok: false, error: r.data?.error || r.data?.message || (r.status === 0 ? 'Der Server hat nicht rechtzeitig geantwortet. Versuch es gleich noch einmal.' + where(r) : errorText(r.status, r.code)) });
+  const twice = async (path, opts) => { n++; t0 = Date.now(); const r = await call(box, 'POST', path, opts, fetchFn); return r.status === 0 ? call(box, 'POST', path, opts, fetchFn) : r; };
   step('hoeren');
   const a = await twice('/functions/v1/grammatik?schritt=hoeren', { raw: blob });
   if (!a.ok || typeof a.data?.transkript !== 'string') return fail(a);
