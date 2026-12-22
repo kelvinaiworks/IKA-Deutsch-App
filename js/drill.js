@@ -202,8 +202,14 @@ export function applyPlacement(progress, result, date) {
 
 /* ---------- lookup for review cards ---------- */
 
+// Sentences made from the user's own spoken errors live in the progress, not in content. The app
+// says where to find them, so that review cards work for them too.
+let own = () => [];
+export const setOwnItems = fn => { own = fn; };
+
 let byId = null;
 export function itemById(id) {
+  if (String(id).startsWith('gram-')) return own().find(it => it.id === id) || null;
   if (!byId) {
     byId = new Map();
     WORLDS.forEach((w, wi) => { for (const it of worldItems(w.id)) byId.set(it.id, { ...it, wi }); });

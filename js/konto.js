@@ -126,6 +126,12 @@ export async function checkGrammar(box, blob, fetchFn = fetch, step = () => {}) 
   return { ok: true, transkript: a.data.transkript, fehler: b.data.fehler };
 }
 
+// Second look at the errors plus new sentences for the real ones. Answer: one entry per error.
+export async function fetchExercises(box, fehler, fetchFn = fetch) {
+  const r = await call(box, 'POST', '/functions/v1/grammatik?schritt=ueben', { body: { fehler } }, fetchFn);
+  return r.ok && Array.isArray(r.data?.liste) ? { ok: true, liste: r.data.liste } : { ok: false, error: r.data?.error || errorText(r.status, r.code) };
+}
+
 export async function endSession(box, fetchFn = fetch) { await call(box, 'POST', '/auth/v1/logout?scope=local', {}, fetchFn); }
 
 /* ---------- name ---------- */

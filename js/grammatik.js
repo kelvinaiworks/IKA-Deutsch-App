@@ -10,12 +10,20 @@ export const emptyGrammatik = () => ({ runs: [] });
 
 const words = text => (String(text || '').match(/\S+/g) || []).length;
 
+// The words around an error. The second check needs them to tell a real error from a false alarm.
+export function context(text, part, around = 80) {
+  const t = String(text || ''), i = t.toLowerCase().indexOf(String(part).toLowerCase());
+  if (i < 0) return '';
+  const from = Math.max(0, i - around), to = Math.min(t.length, i + part.length + around);
+  return t.slice(from, to).replace(from ? /^\S*\s/ : /^/, '').replace(to < t.length ? /\s\S*$/ : /$/, '');
+}
+
 // One checked talk. Only what the statistics and the review need: the wrong and right part,
 // the topic and the rule, never the recording.
 export function recordCheck(g, { date, topic, transkript, fehler }) {
   const run = {
     date, topic: topic || '', words: words(transkript),
-    fehler: (fehler || []).slice(0, 20).map(f => ({ falsch: f.falsch, richtig: f.richtig, thema: f.thema, erklaerung: f.erklaerung })),
+    fehler: (fehler || []).slice(0, 20).map(f => ({ falsch: f.falsch, richtig: f.richtig, thema: f.thema, erklaerung: f.erklaerung, kontext: context(transkript, f.falsch) })),
   };
   return { ...emptyGrammatik(), ...g, runs: [...(g?.runs || []), run].slice(-MAX_RUNS) };
 }
@@ -48,4 +56,61 @@ export function markText(text, fehler, esc) {
     if (i >= 0 && !out.slice(0, i).endsWith('<mark>')) out = `${out.slice(0, i)}<mark>${out.slice(i, i + part.length)}</mark>${out.slice(i + part.length)}`;
   }
   return out;
+}
+
+/* ---------- exercises from the errors ---------- */
+// The server (?schritt=ueben) looks at each error again. False alarms leave the list, real ones
+// bring a few new sentences. Those are kept in grammatik.ueb and look like the drill items.
+
+export const MAX_UEB = 60;      // sentences kept, about 15 KB in the account
+export const DRILL_SIZE = 12;
+export const PER_REQUEST = 6;   // same as MAX_FEHLER on the server
+
+const keyOf = f => `${f.falsch}|${f.richtig}`.toLowerCase();
+
+// Errors the server has not looked at again yet, newest first, each one once.
+export function openErrors(g) {
+  const seen = new Set();
+  return (g?.runs || []).flatMap(r => r.fehler).reverse()
+    .filter(f => !f.gepr && !seen.has(keyOf(f)) && seen.add(keyOf(f)));
+}
+
+// The same sentence always gets the same id, so review cards find it again.
+function idOf(s) {
+  let h = 5381;
+  for (const c of s) h = (h * 33 ^ c.codePointAt(0)) >>> 0;
+  return `gram-${h.toString(36)}`;
+}
+
+// list: the errors that were sent, liste: the answers in the same order.
+export function applyExercises(g, list, liste) {
+  const verdict = new Map(list.map((f, i) => [keyOf(f), liste[i]?.echt]));
+  const runs = (g?.runs || []).map(r => ({
+    ...r, fehler: r.fehler.filter(f => verdict.get(keyOf(f)) !== false || f.gepr)
+      .map(f => verdict.get(keyOf(f)) === true ? { ...f, gepr: 1 } : f),
+  }));
+  const fresh = list.flatMap((f, i) => liste[i]?.echt === true
+    ? (liste[i].uebungen || []).map(({ s, o, a, e }) => ({ id: idOf(s), s, o, a, e, thema: f.thema })) : []);
+  const have = new Set(fresh.map(x => x.id));
+  const ueb = [...(g?.ueb || []).filter(x => !have.has(x.id)), ...fresh].slice(-MAX_UEB);
+  return { ...emptyGrammatik(), ...g, runs, ueb };
+}
+
+// As drill items. These texts go into the page unescaped, like the written content, so nothing
+// with markup gets through.
+export function ownItems(g) {
+  return (g?.ueb || []).filter(x => Array.isArray(x.o) && x.o.includes(x.a) && ![x.s, x.e, ...x.o].some(t => /[<>&]/.test(t)))
+    .map(x => ({ t: 'c', ...x }));
+}
+
+// Least practised first, mixed.
+export function ownDrill(g, rng = Math.random) {
+  const n = g?.geuebt || {};
+  return ownItems(g).map(it => ({ it, k: (n[it.id] || 0) + rng() * 0.9 })).sort((a, b) => a.k - b.k).slice(0, DRILL_SIZE).map(x => x.it);
+}
+
+export function recordPractice(g, items) {
+  const keep = new Set((g?.ueb || []).map(x => x.id)), n = { ...(g?.geuebt || {}) };
+  for (const it of items) n[it.id] = (n[it.id] || 0) + 1;
+  return { ...g, geuebt: Object.fromEntries(Object.entries(n).filter(([id]) => keep.has(id))) };
 }

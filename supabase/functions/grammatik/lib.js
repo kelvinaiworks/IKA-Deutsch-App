@@ -51,6 +51,9 @@ Regeln:
 - "erklaerung": ein Satz in einfachem Deutsch, höchstens 20 Wörter, nennt die Regel (z. B. "mit verlangt immer den Dativ: dem Kunden.").
 - "thema": genau einer dieser Schlüssel:
 ${Object.entries(THEMEN).map(([k, v]) => `  ${k}: ${v}`).join('\n')}
+- Nach Zahlwörtern ohne Artikel ist -e im Nominativ und Akkusativ RICHTIG (zwei mögliche Stellen), nur im Dativ steht -en (mit zwei möglichen Stellen).
+- Setz jede Korrektur in den ganzen Satz ein und lies ihn noch einmal. Nur melden, wenn der Satz vorher falsch und danach richtig ist.
+- Nicht melden: Varianten, die auch üblich sind (begeistert über / von, auf der / an der Hochschule), und Stellen, an denen unklar ist, was gemeint war.
 - Wenn du unsicher bist, ob es ein Fehler ist: weglassen. Kein Fehler ist besser als ein erfundener.`;
 
 const SCHEMA = {
@@ -94,6 +97,7 @@ async function gemini(models, parts, key, fetchFn, config = {}, end = Infinity, 
         last = err;
         if (err.status === 429) break;          // daily limit of this model: the next one has its own
         if (err.status !== 503) throw err;
+        if (err.slow) break;                    // a slow model stays slow, asking twice costs 40 s
         await wait(globalThis.GRAMMATIK_WAIT ?? 1500);
       }
     }
@@ -111,7 +115,7 @@ async function geminiOnce(model, parts, key, fetchFn, config, ms) {
       signal: AbortSignal.timeout(ms),
     });
   } catch (e) {
-    const err = new Error(e.name === 'TimeoutError' ? 'zu langsam' : 'nicht erreichbar'); err.status = 503; throw err;
+    const err = new Error(e.name === 'TimeoutError' ? 'zu langsam' : 'nicht erreichbar'); err.status = 503; err.slow = e.name === 'TimeoutError'; throw err;
   }
   if (!res.ok) {
     const err = new Error(res.status === 429 ? 'Tageslimit erreicht, morgen geht es wieder.' : `Gemini ${res.status}`);
@@ -173,6 +177,75 @@ export async function judge(text, key, fetchFn = fetch, end = Infinity) {
     { responseMimeType: 'application/json', responseSchema: SCHEMA }, end);
   let parsed; try { parsed = JSON.parse(raw); } catch (_) { parsed = { fehler: [] }; }
   return cleanErrors(parsed.fehler, text);
+}
+
+/* ---------- exercises from the errors ---------- */
+
+export const MAX_FEHLER = 6;          // errors per request, 3 sentences each
+const JE_FEHLER = 3;
+// Not the model that found the errors first: it looks at them with fresh eyes and may object.
+export const MODEL_WRITE = ['gemini-3.6-flash', 'gemini-3-flash-preview', 'gemini-flash-latest'];
+// The small model took "bewerben für" as right and threw good sentences out, so it only helps out.
+export const MODEL_SOLVE = ['gemini-3-flash-preview', 'gemini-flash-lite-latest'];
+
+const writePrompt = list => `Du schreibst Lücken-Übungen für einen fortgeschrittenen Deutschlerner (Studium, Marketing, Bewerbung).
+Hier sind Fehler, die ein anderes Programm in seinem gesprochenen Deutsch gefunden hat:
+${JSON.stringify(list.map((f, nr) => ({ nr, gesagt: f.falsch, korrektur: f.richtig, regel: f.erklaerung, ...(f.kontext ? { zusammenhang: f.kontext } : {}) })))}
+
+Für jeden Fehler:
+1. "echt": Prüfe kritisch, das andere Programm irrt sich oft. false, wenn eines davon zutrifft:
+   - das Gesagte ist auch richtiges oder übliches Deutsch (Beispiel: "begeistert über" neben "begeistert von", "auf der Uni" neben "an der Uni"),
+   - es ist nur eine Frage von Stil, Wortwahl oder Einzahl/Mehrzahl, die beide gehen,
+   - die Korrektur ist selbst falsch oder die genannte Regel stimmt nicht,
+   - man kann ohne mehr Zusammenhang nicht sicher sagen, dass es falsch war.
+   Sonst true.
+2. "saetze": nur bei echt = true genau ${JE_FEHLER} neue Sätze, die DIESELBE Regel üben. Sonst leer.
+
+Regeln für die Sätze:
+- "s": ein natürlicher, vollständiger Satz mit 5 bis 14 Wörtern und genau einer Lücke, geschrieben als ___ (drei Unterstriche). Alltag, Uni oder Beruf. Nicht den Satz des Lerners wiederholen.
+- Höchstens ein Satz benutzt dasselbe Nomen oder Verb wie der Fehler, die anderen übertragen die Regel auf neue Wörter.
+- "o": 3 kurze Auswahlwörter derselben Art für die Lücke (nur Artikel, nur Präpositionen oder nur Formen EINES Wortes), eins davon ist die Lösung, eins der typische Fehler. Keine erfundenen Wörter.
+- GENAU EIN Auswahlwort darf richtig sein. Der Satz muss eindeutig machen, welches. Achte auf Einzahl und Mehrzahl und auf wo/wohin.
+- "a": die Lösung, exakt so geschrieben wie in "o".
+- "e": ein Satz in einfachem Deutsch, höchstens 18 Wörter, erklärt, warum die Lösung hier stimmt.
+- Kein HTML, keine Sternchen.`;
+
+const solvePrompt = items => `Prüfe Lückensätze auf Deutsch. Setze jedes Auswahlwort in die Lücke ___ ein und prüfe, ob der ganze Satz dann grammatisch richtig ist.
+Gib für jede Nummer ALLE Auswahlwörter zurück, mit denen der Satz richtig ist (es können null, eins oder mehrere sein).
+"natuerlich": false, wenn der Satz einen Schreibfehler hat, unvollständig ist, keinen Sinn ergibt oder kein Deutscher ihn so sagen würde. Sonst true.
+${JSON.stringify(items.map((x, nr) => ({ nr, satz: x.s, auswahl: x.o })))}`;
+
+const arr = (props, name) => ({ type: 'object', required: [name], properties: { [name]: { type: 'array', items: { type: 'object', properties: props, required: Object.keys(props) } } } });
+const STR = { type: 'string' }, STRS = { type: 'array', items: STR }, INT = { type: 'integer' };
+const WRITE_SCHEMA = arr({ nr: INT, echt: { type: 'boolean' }, saetze: arr({ s: STR, o: STRS, a: STR, e: STR }, 'x').properties.x }, 'liste');
+const SOLVE_SCHEMA = arr({ nr: INT, richtig: STRS, natuerlich: { type: 'boolean' } }, 'liste');
+
+// The app puts these texts into the page, so anything that looks like markup is out.
+const clean = x => typeof x === 'string' && x.trim() && !/[<>&*]/.test(x) ? x.trim() : '';
+
+export function cleanItem(x) {
+  const s = clean(x?.s).replace(/\s+([.,?!])/g, '$1'), a = clean(x?.a), e = clean(x?.e), o = (Array.isArray(x?.o) ? x.o : []).map(clean);
+  const ok = s && a && e && s.length <= 160 && e.length <= 220 && s.split('___').length === 2 && !s.replace('___', '').includes('_')
+    && o.length >= 2 && o.length <= 4 && o.every(w => w && w.length <= 30) && new Set(o.map(w => w.toLowerCase())).size === o.length && o.includes(a);
+  return ok ? { s, o, a, e } : null;
+}
+
+const json = raw => { try { return JSON.parse(raw).liste || []; } catch (_) { return []; } };
+
+// Answer: per error { echt, uebungen }. Two safety nets against teaching something wrong: the writer
+// may reject an error, and a second model solves every sentence without knowing the solution. Only
+// natural sentences where it finds exactly this one answer are kept.
+export async function exercises(list, key, fetchFn = fetch, end = Infinity) {
+  const conf = responseSchema => ({ responseMimeType: 'application/json', responseSchema });
+  const written = json(await gemini(MODEL_WRITE, [{ text: writePrompt(list) }], key, fetchFn, conf(WRITE_SCHEMA), end));
+  const items = written.filter(x => x.echt === true && list[x.nr]).flatMap(x => (x.saetze || []).map(cleanItem).filter(Boolean).slice(0, JE_FEHLER).map(it => ({ ...it, nr: x.nr })));
+  const solved = items.length ? json(await gemini(MODEL_SOLVE, [{ text: solvePrompt(items) }], key, fetchFn, conf(SOLVE_SCHEMA), end)) : [];
+  const good = items.filter((it, i) => { const r = solved.find(x => x.nr === i); return r?.natuerlich === true && r.richtig?.length === 1 && r.richtig[0].trim() === it.a; });
+  return list.map((_, nr) => {
+    const w = written.find(x => x.nr === nr);
+    // No verdict at all: null, the app asks again another time.
+    return { echt: typeof w?.echt === 'boolean' ? w.echt : null, uebungen: good.filter(x => x.nr === nr).map(({ nr: _n, ...it }) => it) };
+  });
 }
 
 export const budget = () => Date.now() + TOTAL_MS;

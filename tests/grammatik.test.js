@@ -62,7 +62,7 @@ const F = [
 
 Deno.test('recordCheck keeps the errors and word count, not more than MAX_RUNS', () => {
   let g = G2.recordCheck(undefined, { date: '2026-12-22', topic: 'x', transkript: T, fehler: F });
-  assertEquals(g.runs[0], { date: '2026-12-22', topic: 'x', words: 11, fehler: F });
+  assertEquals(g.runs[0], { date: '2026-12-22', topic: 'x', words: 11, fehler: F.map(f => ({ ...f, kontext: T })) });
   for (let i = 0; i < G2.MAX_RUNS + 5; i++) g = G2.recordCheck(g, { date: '2026-12-22', transkript: 'a b', fehler: [] });
   assertEquals(g.runs.length, G2.MAX_RUNS);
 });
@@ -139,4 +139,52 @@ Deno.test('recordings may only be sent after a clear yes, and the answer survive
   assertEquals(G.kiErlaubt({ ki: true }), true);
   assertEquals([{}, { ki: null }, { ki: false }, { ki: true }].map(G.kiOffen), [true, true, false, false]);
   for (const ki of [true, false]) assertEquals(O.fromAccount(O.forAccount({ ...S.emptyState(), settings: { lastMinutes: 15, ki } }, 'd')).settings.ki, ki);
+});
+
+/* ---------- exercises from the errors ---------- */
+
+import { cleanItem, exercises } from '../supabase/functions/grammatik/lib.js';
+import * as GU from '../js/grammatik.js';
+import { itemById, setOwnItems } from '../js/drill.js';
+
+const S1 = { s: 'Ich spreche mit ___ Chef.', o: ['der', 'den', 'dem'], a: 'dem', e: 'mit will Dativ.' };
+const S2 = { s: 'Er lernt an ___ Hochschule.', o: ['die', 'der', 'den'], a: 'der', e: 'Wo? Dativ.' };
+const ERR = [{ falsch: 'mit den Kunde', richtig: 'mit dem Kunden', thema: 'artikel-faelle', erklaerung: 'x' }, { falsch: 'zwei mögliche', richtig: 'zwei möglichen', thema: 'adjektive', erklaerung: 'y' }];
+
+Deno.test('an exercise needs one gap, its answer among different options, and no markup', () => {
+  assertEquals(cleanItem(S1), S1);
+  for (const bad of [{ s: 'Ohne Lücke.' }, { s: '___ und ___.' }, { a: 'des' }, { o: ['dem', 'Dem'] }, { o: ['dem'] }, { e: '' }, { s: '<b>___</b>' }, { o: 'dem' }])
+    assertEquals(cleanItem({ ...S1, ...bad }), null);
+});
+
+Deno.test('only sentences the second model solves with exactly this answer are kept', async () => {
+  const reply = o => Promise.resolve(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] })));
+  let n = 0;
+  const f = () => reply(n++ ? { liste: [{ nr: 0, richtig: ['dem'], natuerlich: true }, { nr: 1, richtig: ['der', 'die'], natuerlich: true }, { nr: 2, richtig: ['dem'], natuerlich: false }] }
+    : { liste: [{ nr: 0, echt: true, saetze: [S1, S2, S1] }, { nr: 1, echt: false, saetze: [S1] }] });
+  assertEquals(await exercises([...ERR, ERR[0]], 'k', f), [{ echt: true, uebungen: [S1] }, { echt: false, uebungen: [] }, { echt: null, uebungen: [] }]);
+});
+
+Deno.test('false alarms leave the list, real errors bring sentences that the review finds again', () => {
+  let g = GU.recordCheck(null, { date: '2026-12-22', topic: 'c1', transkript: 'Ich war mit den Kunde essen, es gibt zwei mögliche Stellen.', fehler: ERR });
+  assertEquals(GU.openErrors(g).length, 2);
+  g = GU.applyExercises(g, ERR, [{ echt: true, uebungen: [S1, S2] }, { echt: false, uebungen: [] }]);
+  assertEquals([g.runs[0].fehler.map(f => f.falsch), GU.openErrors(g).length], [['mit den Kunde'], 0]);
+  g = GU.applyExercises(g, ERR.slice(0, 1), [{ echt: true, uebungen: [S1] }]);
+  assertEquals(g.ueb.length, 2);
+  setOwnItems(() => GU.ownItems(g));
+  const it = GU.ownDrill(g)[0];
+  assertEquals([itemById(it.id).a, itemById('gram-x'), it.t, it.thema], [it.a, null, 'c', 'artikel-faelle']);
+  g = GU.recordPractice(g, [it]);
+  assertEquals(GU.ownDrill(g)[0].id !== it.id, true);
+  setOwnItems(() => []);
+});
+
+Deno.test('no verdict from the server changes nothing', () => {
+  const g = GU.recordCheck(null, { date: '2026-12-22', topic: 'c1', transkript: '', fehler: ERR });
+  assertEquals(GU.openErrors(GU.applyExercises(g, ERR, [{ echt: null, uebungen: [] }])).length, 2);
+});
+
+Deno.test('the context keeps whole words around the error', () => {
+  assertEquals(GU.context('Gestern war ich lange mit den Kunde essen im Lokal.', 'mit den Kunde', 10), 'lange mit den Kunde essen im');
 });

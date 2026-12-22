@@ -3,9 +3,10 @@
 // ?schritt=start   { size, mime }   -> { upload }      one-time upload link at Google
 // ?schritt=hoeren  { datei, mime }  -> { transkript }  datei = 'files/...' from Google's upload answer
 // ?schritt=pruefen { text }         -> { fehler }
+// ?schritt=ueben   { fehler }       -> { liste }       per error { echt, uebungen }
 // Only signed-in users get through: Supabase checks the token before this code runs (verify_jwt), and the role check below shuts out the public key.
 // The Gemini key is the secret GEMINI_KEY, set in the dashboard. Recordings are not stored.
-import { startUpload, hear, judge, budget, deleteFile, fileOk, MAX_BYTES } from './lib.js';
+import { startUpload, hear, judge, budget, deleteFile, fileOk, exercises, MAX_BYTES, MAX_FEHLER } from './lib.js';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -36,6 +37,12 @@ Deno.serve(async req => {
       return answer(200, { fehler: await judge(text, key, fetch, budget()) });
     }
     const body = await req.json().catch(() => ({}));
+    if (schritt === 'ueben') {
+      const text = (x: unknown) => String(x || '').slice(0, 250);
+      const list = (Array.isArray(body.fehler) ? body.fehler : []).slice(0, MAX_FEHLER)
+        .map((f: Record<string, unknown>) => ({ falsch: text(f?.falsch), richtig: text(f?.richtig), erklaerung: text(f?.erklaerung), kontext: text(f?.kontext) }));
+      return answer(200, { liste: list.length ? await exercises(list, key, fetch, budget()) : [] });
+    }
     const mime = String(body.mime || 'audio/mp4').split(';')[0];
     if (!mime.startsWith('audio/')) return answer(415, { error: 'Nur Tonaufnahmen.' });
     if (schritt === 'start') {

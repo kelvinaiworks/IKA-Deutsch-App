@@ -27,6 +27,7 @@ import { TEXTE, THEMEN, LANG } from './content/texte.js';
 
 const $app = document.getElementById('app');
 let state = S.load();
+D.setOwnItems(() => GR.ownItems(state.progress.grammatik));
 let screen = 'home';
 let pickedMinutes = state.settings.lastMinutes || 15;
 let tick = null;
@@ -696,7 +697,7 @@ function kontoSeite() {
 
 // What a user agrees to. Google's terms (ai.google.dev/gemini-api/terms, read 22.12.2026): outside the
 // EEA, Switzerland and the UK free use may improve Google's products, and users must be 18.
-const KI_TEXT = `<p class="small">Mit deinem Ja geht deine Aufnahme nach dem Sprechen an die KI Gemini von Google. Sie schreibt den Text ab und sucht Fehler.</p>
+const KI_TEXT = `<p class="small">Mit deinem Ja geht deine Aufnahme nach dem Sprechen an die KI Gemini von Google. Sie schreibt den Text ab, sucht Fehler und schreibt Übungen dazu.</p>
   <p class="small">Die App löscht die Aufnahme bei Google gleich nach dem Abschreiben. Google kann Daten trotzdem eine Zeit lang speichern und sie außerhalb der EU auch zum Verbessern seiner Produkte nutzen.</p>
   <p class="small mute">Sag nichts Geheimes. Nur ab 18 Jahren. Du kannst das jederzeit im Konto ausschalten.</p>`;
 
@@ -883,6 +884,7 @@ function startDrill(kind, wi, li, fromRound) {
   const items = kind === 'test' ? D.placementItems() : kind === 'review' ? C.reviewItems(state.cards, today())
     : kind === 'frei' ? D.freeItems(state.progress.mistakes)
     : kind === 'schwach' ? D.weakItems(wi, state.progress.mistakes)
+    : kind === 'gram' ? GR.ownDrill(state.progress.grammatik)
     : kind === 'syn' ? Q.testItems(Q.packById(wi)) : kind === 'synfrei' ? Q.practiceItems(state.progress.syn)
     : kind === 'esel' ? E.testItems(E.packById(wi)) : kind === 'eselfrei' ? E.practiceItems(state.progress.esel)
     : kind === 'art' ? K.testItems(K.packById(wi)) : kind === 'artfrei' ? K.practiceItems(state.progress.artikel)
@@ -893,6 +895,10 @@ function startDrill(kind, wi, li, fromRound) {
     ? { title: weakTitle, world: 'Schwachstelle',
         rule: wi === 'w2-6' ? 'Jeder Ort kommt zweimal: einmal als Ziel, einmal als Standort. Frag dich jedes Mal zuerst: <b>Wohin</b> oder <b>wo</b>?' : `${items.length} Sätze nur zu diesem Thema. Was du früher falsch hattest, kommt zuerst dran.`,
         tip: wi === 'w2-6' ? 'Wohin? Akkusativ: in das Büro. Wo? Dativ: in dem Büro. Im Alltag sagst du dafür "ins" und "im".' : D.levelInfo(G.WORLDS.findIndex(x => x.id === wi.split('-')[0]), wi.split('-')[1] - 1).tip }
+    : kind === 'gram'
+    ? { title: 'Aus deinen Fehlern', world: 'Grammatik beim Sprechen',
+        rule: `${items.length} neue Sätze zu Regeln, die du beim Sprechen verwechselt hast. Was du noch nicht geübt hast, kommt zuerst.`,
+        tip: 'Eine KI hat diese Sätze geschrieben und eine zweite hat sie geprüft. Kommt dir trotzdem einer komisch vor, sag Kelvin Bescheid.' }
     : kind === 'esel'
     ? { title: `Test: ${E.packById(wi).titel}`, world: 'Eselsbrücken',
         rule: `${items.length} Aufgaben. Erst fragt die App jede Eselsbrücke ab, dann benutzt du sie in einem Beispiel. Bestanden ab 80 %.`,
@@ -1006,6 +1012,8 @@ function finishDrill() {
     // Practice only: the review cards keep their own rhythm.
   } else if (drill.kind === 'frei' || drill.kind === 'schwach') {
     progress = D.recordMistakes(progress, drill.run);
+  } else if (drill.kind === 'gram') {
+    progress = D.recordMistakes({ ...progress, grammatik: GR.recordPractice(progress.grammatik, drill.run.items) }, drill.run);
   } else if (drill.kind === 'review') {
     drill.run.items.forEach((it, i) => { cards = C.grade(cards, it.id, !!drill.run.first[i], date); });
   } else if (drill.kind === 'test') {
@@ -1023,7 +1031,7 @@ function finishDrill() {
     }
   }
   const wrongIds = D.mistakes(drill.run).map(it => it.id);
-  if (['frei', 'schwach', 'level', 'boss'].includes(drill.kind)) cards = C.relapse(cards, wrongIds, date);
+  if (['frei', 'schwach', 'gram', 'level', 'boss'].includes(drill.kind)) cards = C.relapse(cards, wrongIds, date);
   // New mistakes come back tomorrow. Due today they would reopen a review that was just finished.
   cards = C.syncFromMistakes(cards, progress.mistakes, C.addDays(date, 1));
   const step = { review: 'review', schwach: 'schwach', level: 'level', boss: 'level', art: 'artikel' }[drill.kind];
@@ -1122,12 +1130,12 @@ function resultView() {
     </div>` : '';
   const back = `<button class="btn ghost" data-action="drillQuit">${NAMES[prev()][1]}</button>`;
 
-  if (d.kind === 'frei' || d.kind === 'schwach') return `
+  if (['frei', 'schwach', 'gram'].includes(d.kind)) return `
     <div class="bar"><span></span></div>
     <h1>${d.kind === 'frei' ? 'Training beendet.' : r.share >= D.PASS ? 'Das wird fester!' : 'Gut geübt.'}</h1>
     <p class="mute">${r.right} von ${r.total} beim ersten Versuch richtig${r.total ? ` (${Math.round(100 * r.share)} %)` : ''}.</p>
     ${wrongList}
-    <button class="btn ghost" data-action="drillAgain">${d.kind === 'frei' ? 'Weiter trainieren' : 'Nochmal 12 Sätze'}</button>
+    <button class="btn ghost" data-action="drillAgain">${d.kind === 'frei' ? 'Weiter trainieren' : d.kind === 'gram' ? 'Nochmal üben' : 'Nochmal 12 Sätze'}</button>
     ${back}`;
 
   if (isSyn(d.kind)) {
@@ -1921,6 +1929,38 @@ async function checkTalk(t) {
     autoSync();
   }
   if (talk === t && screen === 'sprechen') render();
+  if (r.ok && r.fehler.length) await buildExercises(t);
+}
+
+// Second step for new errors: the server looks at them again, false alarms disappear, and the
+// real ones bring sentences to practise. Also reachable by button for errors from before.
+let ueb = {};
+async function buildExercises(t) {
+  if (ueb.loading || !O.signedIn(konto) || !GR.kiErlaubt(state.settings)) return;
+  ueb = { loading: true };
+  const show = () => { if (screen === 'grammatik' || (t && talk === t && screen === 'sprechen')) render(); };
+  show();
+  // Two rounds at most per tap, the free daily limit is small.
+  for (let i = 0; i < 2; i++) {
+    const list = GR.openErrors(state.progress.grammatik).slice(0, GR.PER_REQUEST);
+    if (!list.length) break;
+    const r = await O.fetchExercises(box, list);
+    if (!r.ok) { ueb = { error: r.error }; show(); return; }
+    commit({ ...state, progress: { ...state.progress, grammatik: GR.applyExercises(state.progress.grammatik, list, r.liste) } });
+    if (t?.gram?.fehler) t.gram = { ...t.gram, fehler: t.gram.fehler.filter(f => !list.some((x, k) => r.liste[k]?.echt === false && x.falsch === f.falsch && x.richtig === f.richtig)) };
+  }
+  ueb = {};
+  autoSync(); show();
+}
+
+// Button or status line for the exercises, on the error page and under a checked talk.
+function uebCard(main) {
+  const n = GR.ownDrill(state.progress.grammatik).length, open = GR.openErrors(state.progress.grammatik).length;
+  const btn = `btn ${main ? '' : 'ghost'}`;
+  if (ueb.loading) return '<p class="small mute">Prüfe die Fehler ein zweites Mal und schreibe Übungen dazu ...</p>';
+  return `${n ? `<button class="${btn}" data-action="gramUeben">Daraus üben (${nPl(n, 'Satz', 'Sätze')})</button>` : ''}
+    ${ueb.error ? `<p class="small">Übungen: ${O.esc(ueb.error)}</p>` : ''}
+    ${open && O.signedIn(konto) && GR.kiErlaubt(state.settings) ? `<button class="${n ? 'linkbtn' : btn}" data-action="gramHolen">${n ? 'Neue Übungen holen ›' : 'Übungen daraus machen'}</button>` : ''}`;
 }
 
 const setKi = v => { commit({ ...state, settings: { ...state.settings, ki: v } }); autoSync(); };
@@ -1943,6 +1983,7 @@ function gramCard(t) {
       <p class="small">${O.esc(f.erklaerung)}</p>
       <button class="linkbtn" data-topic="${f.thema}">${O.esc(topicTitle(f.thema))} ›</button></div>`).join('')}
     <details><summary class="linkbtn">So hat die App dich verstanden</summary><p class="small">${GR.markText(g.transkript, g.fehler, O.esc)}</p></details>
+    ${uebCard(false)}
     <button class="linkbtn" data-action="gramOpen">Deine häufigsten Fehler ›</button></div>`;
 }
 
@@ -1952,6 +1993,7 @@ function grammatik() {
     <div class="bar">${backBtn()}<span></span></div>
     <h1>Deine häufigsten Fehler</h1>
     <p class="mute">${s.runs ? `Aus ${nPl(s.runs, 'Aufnahme', 'Aufnahmen')} der letzten 30 Tage: ${nPl(s.fehler, 'Fehler', 'Fehler')}${s.per100 !== null ? `, ${dez(s.per100)} pro 100 Wörter` : ''}.` : 'Noch keine geprüfte Aufnahme. Nach der nächsten Sprech-Challenge siehst du hier, welche Fehler du am häufigsten machst.'}</p>
+    ${uebCard(true)}
     ${s.themen.map((x, i) => `
       <button class="card cardbtn" data-topic="${x.thema}" style="margin:10px 0">
         ${i === 0 ? '<span class="tag">zuerst üben</span>' : ''}
@@ -2088,6 +2130,7 @@ function sprechen() {
 // Item ids look like "w2-3-7": world, level, number.
 function itemTopic(it) {
   if (!it.id) return null;
+  if (it.id.startsWith('gram-')) return TOPICS.some(t => t.id === it.thema) ? it.thema : null;
   if (it.id.startsWith('esel-')) return E.topicOf(it.id);
   if (it.id.startsWith('art-')) return null;
   const key = D.levelOf(it.id);
@@ -2202,6 +2245,8 @@ const actions = {
   kiFragen() { setKi(null); render(); },
   kiSchalter() { setKi(!GR.kiErlaubt(state.settings)); toast(GR.kiErlaubt(state.settings) ? 'KI-Prüfung ist an' : 'KI-Prüfung ist aus'); render(); },
   gramOpen() { show('grammatik'); },
+  gramUeben() { startDrill('gram', null, null, false); },
+  gramHolen() { buildExercises(null); },
   talkAgain() {
     if (!talk.topic.begriffe) { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); return; }
     // After the second try a new pair starts.
