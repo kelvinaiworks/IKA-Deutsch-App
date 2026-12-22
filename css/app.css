@@ -341,6 +341,15 @@ p { margin: 6px 0; }
 .talkclock { text-align: center; margin: 24px 0 10px; }
 .talkclock b { display: block; font-size: 84px; font-weight: 900; line-height: 1; }
 .talkclock small { color: var(--mute); }
+/* The question and the steps of the format */
+.schritte { list-style: none; counter-reset: s; margin: 12px 0 4px; padding: 0; display: grid; gap: 12px; }
+.schritte li { counter-increment: s; display: grid; grid-template-columns: 28px 1fr; column-gap: 10px; align-items: baseline; }
+.schritte li::before { content: counter(s); font-size: 14px; font-weight: 800; text-align: center; line-height: 28px; border-radius: 99px; background: var(--good-soft); color: var(--link); }
+.schritte span { grid-column: 2; font-size: 16px; color: var(--mute); }
+.schritte.kurz { grid-template-columns: 1fr 1fr; gap: 10px; }
+.frage { font-size: 26px; line-height: 1.25; }
+.formate { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.formate .time { font-size: 17px; min-height: 64px; }
 /* Sound wave: nine bars that follow the voice, the newest level is in the middle */
 .wave { display: flex; justify-content: center; align-items: center; gap: 7px; height: 76px; margin: 10px 0 18px; }
 .wave i { width: 9px; height: 100%; border-radius: 99px; background: var(--green); transform: scaleY(.1); transition: transform 90ms linear; }

@@ -11,6 +11,8 @@ import * as C from './cards.js';
 import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
 import * as P from './speak.js';
 import { SITUATIONS, BOSS_THEMEN, topicFor as speakTopic } from './content/themen.js';
+import { FORMATE, schritte } from './content/formate.js';
+import { LESEFRAGEN } from './content/lesefragen.js';
 import { ic } from './icons.js';
 import { axis, turns, dropAt, fromEdge } from './swipe.js';
 import { walk, previous } from './trail.js';
@@ -373,7 +375,7 @@ function todayStep() {
     level: () => ({ title: next.title, note: `etwa 3 Min · ${next.type === 'boss' ? 'Boss-Kampf' : 'neues Level'}, ${next.world}`, action: 'playNextHome' }),
     artikel: () => ({ title: 'Der, die oder das?', note: `etwa 4 Min · ${K.nextPack(state.progress.artikel).titel}, 20 Wörter`, action: 'artStart' }),
     lesen: () => ({ title: text.titel, note: `etwa ${R.READ_MINUTES} Min · lesen und Fragen beantworten`, action: 'readStart' }),
-    sprechen: () => read ? { title: 'Text in 1 Minute zusammenfassen', note: `etwa 4 Min · "${read.titel}", zwei Versuche`, action: 'talkStart' }
+    sprechen: () => read ? { title: 'Frage zum Text beantworten', note: `etwa 4 Min · "${read.titel}", zwei Versuche`, action: 'talkStart' }
       : { title: 'Frei sprechen', note: `etwa 3 Min · ${todayTalkTopic().text}`, action: 'talkStart' },
   }[s.id]();
   return { top: `Heute für dich · Schritt ${i + 1} von ${steps.length}`, btn: 'Jetzt starten', steps, now: i, ...card };
@@ -1507,8 +1509,8 @@ function lesen() {
     <div class="card"><b class="small">Quellen</b>
       <ul class="links">${t.quellen.map(q => `<li><a href="${q.url}" target="_blank" rel="noopener">${q.name}</a></li>`).join('')}</ul></div>
     ${l.fromRound && state.current
-      ? '<button class="btn lemon-btn" data-action="readToTalk">Weiter: 1 Minute zusammenfassen</button>'
-      : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt in 1 Minute zusammenfassen</button><button class="btn ghost" data-action="readQuit">' + NAMES[prev()][1] + '</button>'}`;
+      ? '<button class="btn lemon-btn" data-action="readToTalk">Weiter: Frage zum Text beantworten</button>'
+      : '<button class="btn lemon-btn" data-action="readTalkNow">Jetzt die Frage zum Text beantworten</button><button class="btn ghost" data-action="readQuit">' + NAMES[prev()][1] + '</button>'}`;
 }
 
 function loudResultView(l) {
@@ -1759,14 +1761,14 @@ function finishRead() {
 let starting = false;
 let audio = null; // { stream, ctx, analyser, timer, mr, chunks, rec, recWanted, restarts, finalText, lastInterim }
 
-const sitName = sit => SITUATIONS[sit] || 'Zusammenfassung';
+const sitName = sit => SITUATIONS[sit] || 'Zum gelesenen Text';
 
 // After a reading check today, the speaking challenge summarizes that text.
 function todayTalkTopic() {
   const read = R.readToday(state.progress.reading, [...LANG, ...TEXTE], today());
   return read
-    ? { id: `sum-${read.id}`, sit: 'lesen', begriffe: read.begriffe, text: `Fasse den Text "${read.titel}" in 1 Minute zusammen.`,
-        tip: 'Worum geht es? Was sind die zwei wichtigsten Punkte? Was denkst du darüber?' }
+    ? { id: `sum-${read.id}`, sit: 'lesen', begriffe: read.begriffe, titel: read.titel, format: 'mat', text: LESEFRAGEN[read.id],
+        hilfe: ['Warum ist das Thema wichtig?', 'Was sagt der Text? Das Wichtigste in einem Satz.', 'Wie funktioniert es? Ein Beispiel aus dem Text.', 'Was machst du jetzt damit?'] }
     : speakTopic(dayIndex(today()));
 }
 
@@ -1776,6 +1778,7 @@ function talkCard() {
     <div class="card">
       <span class="mute small">Heutiges Thema · ${sitName(t.sit)}</span>
       <h2>${t.text}</h2>
+      <p class="small mute">Format: ${FORMATE[t.format].name} (${FORMATE[t.format].schritte.map(x => x[0]).join(' ')})</p>
       <button class="btn lemon-btn" data-action="talkStart">Sprech-Challenge starten</button>
     </div>`;
 }
@@ -1787,7 +1790,7 @@ function newTalk(fromRound, bossTopic = null, length = null) {
   const sp = state.progress.speak || P.emptySpeak();
   const topic = bossTopic || todayTalkTopic();
   return {
-    fromRound, boss: !!bossTopic, skip: 0, topic,
+    fromRound, boss: !!bossTopic, skip: 0, topic, format: topic.format,
     length: topic.begriffe ? P.SUM_LENGTH : length || sp.unlocked || P.LENGTHS[0],
     tries: [], ...freshTake(),
   };
@@ -2040,6 +2043,19 @@ function summaryResult(t, r, back) {
       : `<button class="btn ghost" data-action="talkQuit">${t.fromRound && state.current ? 'Zurück zur Runde' : 'Für heute reicht es'}</button>`}`;
 }
 
+// The question with the steps of its format, before the recording.
+function fadenCard(t, extra = '') {
+  const f = FORMATE[t.format];
+  return `
+    <div class="card"><h2>${t.topic.text}</h2>
+      <p class="small mute">So baust du die Antwort auf: <b>${f.name}</b></p>
+      <ol class="schritte">${schritte(t.topic, t.format).map(([name, hint]) => `<li><b>${name}</b><span>${hint}</span></li>`).join('')}</ol>
+      ${t.topic.tip ? `<p class="small mute">Tipp: ${t.topic.tip}</p>` : ''}
+      <details><summary class="linkbtn">Anderes Format wählen</summary><div class="formate" role="group" aria-label="Format wählen">
+        ${Object.entries(FORMATE).map(([id, x]) => `<button class="time" data-format="${id}" aria-pressed="${id === t.format}">${x.name}<small>${x.wann}</small></button>`).join('')}</div></details>
+      ${extra}</div>`;
+}
+
 function sprechen() {
   const t = talk;
   const back = backBtn('talkQuit');
@@ -2048,9 +2064,9 @@ function sprechen() {
   const sum = !!t.topic.begriffe, versuch = t.tries.length + (t.phase === 'result' ? 0 : 1);
   if (t.phase === 'intro' && sum) return `
     <div class="bar">${back}<span class="tag">Versuch ${versuch} von 2</span></div>
-    <h1>${versuch === 1 ? 'Fass den Text zusammen' : 'Und jetzt nochmal'}</h1>
-    <div class="card"><h2>${t.topic.text}</h2>
-      ${versuch === 1 ? `<ul class="bridges"><li>Worum geht es?</li><li>Was sind die zwei wichtigsten Punkte?</li><li>Was denkst du darüber?</li></ul>` : ''}</div>
+    <h1>${versuch === 1 ? 'Deine Frage zum Text' : 'Und jetzt nochmal'}</h1>
+    <p class="mute small">Gelesen: ${t.topic.titel}</p>
+    ${fadenCard(t)}
     ${versuch === 2 ? `<div class="card tipcard"><b class="small">Darauf achtest du jetzt</b><p>${P.nextFocus(t.tries[0])}</p></div>` : ''}
     <div class="card"><b class="small">Bau zwei oder drei davon ein</b>
       <div class="terms">${t.topic.begriffe.map(b => `<span class="term ${t.tries[0]?.used.includes(b.wort) ? 'on' : ''}">${t.tries[0]?.used.includes(b.wort) ? '✓ ' : ''}${b.wort}</span>`).join('')}</div></div>
@@ -2060,8 +2076,7 @@ function sprechen() {
   if (t.phase === 'intro') return `
     <div class="bar">${back}<span class="mute small">${t.boss ? 'Boss: Sprech-Teil' : sitName(t.topic.sit)}</span></div>
     <h1>Sprech-Challenge</h1>
-    <div class="card"><h2>${t.topic.text}</h2><p class="small mute">Aufbau: ${t.topic.tip}</p>
-      ${t.boss ? '' : '<button class="linkbtn" data-action="talkOther">Anderes Thema</button>'}</div>
+    ${fadenCard(t, t.boss ? '' : '<button class="linkbtn" data-action="talkOther">Andere Frage</button>')}
     <div class="times" role="group" aria-label="Länge wählen">
       ${P.LENGTHS.map(l => {
         const open = P.availableLengths(sp).includes(l) || t.boss;
@@ -2079,7 +2094,8 @@ function sprechen() {
 
   if (t.phase === 'rec') return `
     <div class="bar">${back}<span class="tag">Aufnahme</span></div>
-    <p class="mute small">${t.topic.text}</p>
+    <h1 class="frage">${t.topic.text}</h1>
+    <ol class="schritte kurz">${schritte(t.topic, t.format).map(([name]) => `<li><b>${name}</b></li>`).join('')}</ol>
     <div class="talkclock"><b id="talkClock">${t.length}</b><small>Sekunden</small></div>
     ${WAVE}
     <p class="live" id="live">${t.srError ? '' : 'Mitschrift startet, sobald du sprichst...'}</p>
@@ -2233,7 +2249,7 @@ const actions = {
   placement() { startDrill('test', null, null, false); },
   talkStart() { startTalk(!!state.current); },
   bossTalk() { const wid = G.WORLDS[drill.wi].id; startTalk(drill.fromRound && !!state.current, BOSS_THEMEN[wid], 60); },
-  talkOther() { talk.skip++; talk.topic = speakTopic(dayIndex(today()), talk.skip); talk.length = state.progress.speak?.unlocked || P.LENGTHS[0]; render(); },
+  talkOther() { talk.skip++; talk.topic = speakTopic(dayIndex(today()), talk.skip); talk.format = talk.topic.format; talk.length = state.progress.speak?.unlocked || P.LENGTHS[0]; render(); },
   talkRec() { startAudio(talk, { screen: 'sprechen', onStart: () => { talk.phase = 'rec'; }, onReady: () => { talk.phase = 'listen'; render(); } }); },
   talkStop() { stopAudio(false); },
   ahm(n = 1) { talk.ahm = Math.max(0, talk.ahm + n); const el = document.getElementById('ahmCount'); if (el) el.textContent = talk.ahm; },
@@ -2248,7 +2264,7 @@ const actions = {
   gramUeben() { startDrill('gram', null, null, false); },
   gramHolen() { buildExercises(null); },
   talkAgain() {
-    if (!talk.topic.begriffe) { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); return; }
+    if (!talk.topic.begriffe) { const { topic, skip, format, length } = talk; startTalk(talk.fromRound, talk.boss ? topic : null, talk.length); Object.assign(talk, { topic, skip, format, length }); render(); return; }
     // After the second try a new pair starts.
     if (talk.audioUrl) URL.revokeObjectURL(talk.audioUrl);
     Object.assign(talk, freshTake(), talk.tries.length >= 2 ? { tries: [] } : {});
@@ -2511,7 +2527,7 @@ $app.addEventListener('submit', async e => {
 
 $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-art],[data-len],[data-ans],[data-mode],[data-weak],[data-theme-set],[data-freund],[data-frja],[data-frweg]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-art],[data-len],[data-format],[data-ans],[data-mode],[data-weak],[data-theme-set],[data-freund],[data-frja],[data-frweg]');
   if (!el) return;
   goingBack = el.textContent.trim().startsWith('‹');
   if (el.dataset.go) show(el.dataset.go);
@@ -2529,6 +2545,7 @@ $app.addEventListener('click', e => {
   else if (el.dataset.min) { pickedMinutes = Number(el.dataset.min); render(); }
   else if (el.dataset.themeSet) { window.appTheme?.set(el.dataset.themeSet); render(); }
   else if (el.dataset.mode) { setReadMode(el.dataset.mode); render(); }
+  else if (el.dataset.format) { talk.format = el.dataset.format; render(); }
   else if (el.dataset.len) { talk.length = Number(el.dataset.len); render(); }
   else if (el.dataset.ans) { const [q, o] = el.dataset.ans.split('-').map(Number); lese.answers[q] = o; render(); }
   else actions[el.dataset.action]?.();

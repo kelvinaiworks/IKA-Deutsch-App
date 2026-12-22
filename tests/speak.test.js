@@ -62,3 +62,24 @@ Deno.test('topics: 32 days show 32 different topics, situations alternate', asyn
   assertEquals([0, 1, 2, 3].map(d => topicFor(d).sit), ['uni', 'kunde', 'buehne', 'karriere']);
   assert(!JSON.stringify(THEMEN).includes('—'));
 });
+
+Deno.test('every question has a format with four steps, every reading text its own question', async () => {
+  const { THEMEN, BOSS_THEMEN } = await import('../js/content/themen.js');
+  const { FORMATE, schritte } = await import('../js/content/formate.js');
+  const { LESEFRAGEN } = await import('../js/content/lesefragen.js');
+  const { TEXTE, LANG } = await import('../js/content/texte.js');
+  for (const t of [...THEMEN, ...Object.values(BOSS_THEMEN)]) {
+    assert(FORMATE[t.format], t.text);
+    assert(t.text.includes('?'), `keine Frage: ${t.text}`);
+    if (t.hilfe) assertEquals(t.hilfe.length, 4, t.id);
+  }
+  for (const f of Object.values(FORMATE)) assertEquals(f.schritte.length, 4);
+  assertEquals(new Set(THEMEN.map(t => t.format)).size, 4);
+  assertEquals(Object.keys(LESEFRAGEN).sort(), [...TEXTE, ...LANG].map(t => t.id).sort());
+  assertEquals(new Set(Object.values(LESEFRAGEN)).size, TEXTE.length + LANG.length);
+  for (const q of Object.values(LESEFRAGEN)) assert(q.endsWith('?') && !/[—–]/.test(q), q);
+  // Own hints only fit the own format.
+  const u1 = THEMEN[0];
+  assertEquals(schritte(u1)[0][1], u1.hilfe[0]);
+  assertEquals(schritte(u1, 'prep')[0], FORMATE.prep.schritte[0]);
+});
