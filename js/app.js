@@ -201,7 +201,7 @@ function practising() {
   if (screen === 'karten') return true;
   if (screen === 'tempo') return scroller?.phase === 'lauf' && !scroller.paused;
   if (screen === 'lesen') return ['read', 'laut', 'fragen'].includes(lese?.phase);
-  return screen === 'sprechen' && ['rec', 'listen'].includes(talk?.phase);
+  return screen === 'sprechen' && ['prep', 'rec', 'listen'].includes(talk?.phase);
 }
 
 function flushPractice() {
@@ -260,7 +260,7 @@ const PLACE_KEY = 'ika-deutsch-nach-update';
 function loadUpdate(moving = false) {
   if (!updateReady || document.visibilityState !== 'visible') return false;
   const typing = !moving && [...$app.querySelectorAll('input, textarea')].some(i => i === document.activeElement || (i.value && i.value !== i.defaultValue && !['checkbox', 'radio', 'range'].includes(i.type)));
-  const busy = !!audio || !!drag || sliding || syncing || kontoBusy || !!talk?.gram?.loading || !!ueb.loading;
+  const busy = !!audio || (screen === 'sprechen' && ['prep', 'listen'].includes(talk?.phase)) || !!drag || sliding || syncing || kontoBusy || !!talk?.gram?.loading || !!ueb.loading;
   if (!U.mayReload({ screen, trail, busy, typing, idle: moving ? Infinity : Date.now() - lastInput })) return false;
   updateReady = false;
   flushPractice();
@@ -1805,14 +1805,14 @@ function talkCard() {
 }
 
 // One recording. A summary has two of them (talk.tries keeps the results).
-const freshTake = () => ({ phase: 'intro', ahm: 0, heard: false, text: '', frames: [], srError: null, audioUrl: null, audioBlob: null, gram: null, result: null });
+const freshTake = () => ({ phase: 'intro', ahm: 0, heard: false, text: '', frames: [], srError: null, audioUrl: null, audioBlob: null, gram: null, result: null, haken: [false, false, false, false], faden: null });
 
 function newTalk(fromRound, bossTopic = null, length = null) {
   const sp = state.progress.speak || P.emptySpeak();
   const topic = bossTopic || todayTalkTopic();
   return {
     fromRound, boss: !!bossTopic, skip: 0, topic, format: topic.format,
-    length: topic.begriffe ? P.SUM_LENGTH : length || sp.unlocked || P.LENGTHS[0],
+    length: length || P.topLength(sp), worte: ['', '', '', ''], mehr: false,
     tries: [], ...freshTake(),
   };
 }
@@ -1928,7 +1928,7 @@ function finishTalk() {
   commit({ ...state, progress: { ...state.progress, speak: r.speak } });
   // A recording that was cut off right away does not tick the step for today.
   if (run.seconds >= 20) commit({ ...state, progress: T.markDay(state.progress, today(), 'sprechen') });
-  talk.result = { ...run, used, newBest: r.newBest, unlockedNow: r.unlockedNow };
+  talk.result = { ...run, used, newBest: r.newBest, hilfe: hilfeStufe(talk) };
   talk.tries.push(talk.result);
   talk.phase = 'result';
   render(); window.scrollTo(0, 0);
@@ -2040,6 +2040,7 @@ function summaryResult(t, r, back) {
   return `
     <div class="bar">${back}<span class="tag">Versuch ${t.tries.length} von 2</span></div>
     <h1>${!second ? 'Erster Versuch geschafft.' : better ? `In ${better} ${better === 1 ? 'Punkt' : 'Punkten'} besser!` : 'Beide Versuche geschafft.'}</h1>
+    ${fadenErgebnis(t)}
     ${second ? `<div class="card"><h2>Vergleich</h2><table class="gtable"><thead><tr><th></th><th>1.</th><th>2.</th><th></th></tr></thead><tbody>
       ${rows.map(x => `<tr><td>${x.label}</td><td>${dez(x.a)}${x.unit}</td><td><b>${dez(x.b)}${x.unit}</b></td><td>${x.better > 0 ? '<span class="ok">besser</span>' : x.better < 0 ? '<span class="mute">schwächer</span>' : '<span class="mute">gleich</span>'}</td></tr>`).join('')}</tbody></table></div>` : `
     <div class="card"><div class="statgrid">
@@ -2050,7 +2051,7 @@ function summaryResult(t, r, back) {
       <div><b>${ahmText(r)}</b><span>ähm (getippt)</span></div>
       <div><b>${r.wpm || '?'}</b><span>Wörter pro Minute</span></div>
     </div></div>
-    <div class="card tipcard"><b class="small">Beim zweiten Versuch</b><p>${P.nextFocus(r)}</p></div>
+    <div class="card tipcard"><b class="small">Beim zweiten Versuch</b><p>${P.nextFocus(r, t.length)}</p></div>
     <button class="btn lemon-btn" data-action="talkAgain">Zweiter Versuch</button>`}
     ${r.transcript ? `<div class="card">
       <b class="small">Füllwörter</b><p>${fill || 'Keine erkannt.'}</p>
@@ -2064,6 +2065,79 @@ function summaryResult(t, r, back) {
       : `<button class="btn ghost" data-action="talkQuit">${t.fromRound && state.current ? 'Zurück zur Runde' : 'Für heute reicht es'}</button>`}`;
 }
 
+/* ---------- preparation, help while speaking, steps afterwards ---------- */
+const hilfeStufe = t => t.mehr ? 1 : P.stufe(state.progress.speak, t.format);
+const STUFE_TEXT = ['', 'die Fragen und deine Stichworte', 'nur deine Stichworte', 'nur die große Frage'];
+
+// Counts down without drawing the page again, so the keyboard stays open.
+let prepTimer = null;
+function prepTick() {
+  clearInterval(prepTimer);
+  const t = talk;
+  prepTimer = setInterval(() => {
+    if (talk !== t || t.phase !== 'prep' || screen !== 'sprechen') { clearInterval(prepTimer); return; }
+    const left = Math.max(0, Math.ceil((t.prepEnd - Date.now()) / 1000));
+    const el = document.getElementById('prepClock');
+    if (el) el.textContent = left ? `${left} s` : 'Zeit um, leg los';
+    if (!left) clearInterval(prepTimer);
+  }, 250);
+}
+
+function prepScreen(t) {
+  return `
+    <div class="bar"><button class="icon-btn" data-action="prepBack">‹ Zurück</button></div>
+    <div class="prepuhr"><span class="tag" id="prepClock">${Math.max(0, Math.ceil((t.prepEnd - Date.now()) / 1000))} s</span></div>
+    <h1 class="frage">${t.topic.text}</h1>
+    <p class="mute small">Schreib zu jedem Schritt ein Stichwort. Du siehst es beim Sprechen.</p>
+    <div class="card">${schritte(t.topic, t.format).map(([name, hint], i) => `
+      <label class="wort" for="wort${i}">${t.format === 'drei' ? '' : `<small>${name}</small>`}<b>${hint}</b></label>
+      <input class="search" id="wort${i}" data-wort="${i}" maxlength="40" autocomplete="off" enterkeyhint="${i < 3 ? 'next' : 'done'}" value="${O.esc(t.worte[i])}" placeholder="Stichwort">`).join('')}</div>
+    <button class="btn" data-action="talkRec">Aufnahme starten</button>`;
+}
+
+// What stands under the question while speaking.
+function spickzettel(t) {
+  const st = hilfeStufe(t);
+  if (st === 3) return '';
+  return `<ol class="schritte kurz">${schritte(t.topic, t.format).map(([name, hint], i) => {
+    const wort = O.esc(t.worte[i].trim()), klein = t.format === 'drei' ? '' : name;
+    const [oben, gross] = st === 2 ? ['', wort || klein || hint] : wort ? [hint, wort] : [klein, hint];
+    return `<li>${oben ? `<small>${oben}</small>` : ''}<b>${gross}</b></li>`;
+  }).join('')}</ol>`;
+}
+
+const hilfeText = t => {
+  const own = P.stufe(state.progress.speak, t.format);
+  return `<p class="small mute">Hilfe beim Sprechen, Stufe ${own} von ${P.STUFEN}: Du siehst ${STUFE_TEXT[hilfeStufe(t)]}.</p>
+    ${own > 1 ? `<button class="linkbtn" data-action="talkMehr">${t.mehr ? 'Wieder weniger Hilfe' : 'Diesmal mehr Hilfe'}</button>` : ''}`;
+};
+
+const laengen = t => `<div class="times" role="group" aria-label="Länge wählen">
+  ${P.LENGTHS.map(l => {
+    const open = t.boss || P.availableLengths(state.progress.speak).includes(l);
+    return `<button class="time" ${open ? `data-len="${l}"` : 'disabled'} aria-pressed="${l === t.length}">${open ? l : ic('lock')}<small>Sek</small></button>`;
+  }).join('')}</div>`;
+
+const startKnoepfe = `<button class="btn" data-action="talkPrep">Vorbereiten, 1 Minute</button>
+    <button class="btn ghost" data-action="talkRec">Direkt aufnehmen</button>`;
+
+const fehlt = (t, haken) => { const i = haken.findIndex(x => !x); return i < 0 ? '' : schritte(t.topic, t.format)[i][1]; };
+
+// After the recording: tick what was said. It decides about help and length.
+function fadenErgebnis(t) {
+  if (t.result.seconds < 20) return '';
+  const f = t.faden, namen = schritte(t.topic, t.format);
+  if (f) return `<div class="card ${f.stufeNeu || f.unlockedNow ? 'deep' : ''}">
+    <h2>${f.alle ? 'Alle vier Schritte sind da!' : `${t.haken.filter(Boolean).length} von 4 Schritten`}</h2>
+    ${f.unlockedNow ? `<p><b class="lemon">Neue Länge frei: ${f.unlockedNow} Sekunden</b></p>` : ''}
+    ${f.stufeNeu ? `<p><b class="lemon">Hilfe-Stufe ${f.stufeNeu}:</b> Bei ${FORMATE[t.format].name} siehst du jetzt ${STUFE_TEXT[f.stufeNeu]}.</p>` : ''}
+    ${f.alle ? (f.stufeNeu || f.unlockedNow ? '' : `<p class="small mute">${P.stufe(state.progress.speak, t.format) < P.STUFEN ? 'Stark. Noch einmal so, dann wird die Hilfe weniger.' : 'Stark. Du brauchst keine Hilfe mehr.'}</p>`) : `<p class="small">Beim nächsten Mal nicht vergessen: <b>${fehlt(t, t.haken)}</b></p>`}</div>`;
+  return `<div class="card"><h2>Welche Schritte hast du gesagt?</h2>
+    <p class="small mute">Sei ehrlich zu dir. Tipp an, was wirklich da war.</p>
+    ${namen.map(([name, hint], i) => `<button class="haken" role="checkbox" aria-checked="${t.haken[i]}" data-haken="${i}"><i aria-hidden="true">${t.haken[i] ? '✓' : ''}</i><span>${t.format === 'drei' ? '' : `<small>${name}</small>`}<b>${hint}</b></span></button>`).join('')}
+    <button class="btn" data-action="fadenSave">Speichern</button></div>`;
+}
+
 // The question with the steps of its format, before the recording.
 function fadenCard(t, extra = '') {
   const f = FORMATE[t.format];
@@ -2074,6 +2148,7 @@ function fadenCard(t, extra = '') {
       ${t.topic.tip ? `<p class="small mute">Tipp: ${t.topic.tip}</p>` : ''}
       <details><summary class="linkbtn">Anderes Format wählen</summary><div class="formate" role="group" aria-label="Format wählen">
         ${Object.entries(FORMATE).map(([id, x]) => `<button class="time" data-format="${id}" aria-pressed="${id === t.format}">${x.name}<small>${x.wann}</small></button>`).join('')}</div></details>
+      ${hilfeText(t)}
       ${extra}</div>`;
 }
 
@@ -2088,35 +2163,33 @@ function sprechen() {
     <h1>${versuch === 1 ? 'Deine Frage zum Text' : 'Und jetzt nochmal'}</h1>
     <p class="mute small">Gelesen: ${t.topic.titel}</p>
     ${fadenCard(t)}
-    ${versuch === 2 ? `<div class="card tipcard"><b class="small">Darauf achtest du jetzt</b><p>${P.nextFocus(t.tries[0])}</p></div>` : ''}
+    ${versuch === 2 ? `<div class="card tipcard"><b class="small">Darauf achtest du jetzt</b><p>${t.fehlte ? `Sag diesmal auch: ${t.fehlte}` : P.nextFocus(t.tries[0], t.length)}</p></div>` : ''}
     <div class="card"><b class="small">Bau zwei oder drei davon ein</b>
       <div class="terms">${t.topic.begriffe.map(b => `<span class="term ${t.tries[0]?.used.includes(b.wort) ? 'on' : ''}">${t.tries[0]?.used.includes(b.wort) ? '✓ ' : ''}${b.wort}</span>`).join('')}</div></div>
-    <button class="btn" data-action="talkRec">${versuch === 1 ? 'Aufnahme starten, 1 Minute' : 'Zweiten Versuch starten'}</button>
+    ${versuch === 1 ? laengen(t) + startKnoepfe : `<button class="btn" data-action="talkRec">Zweiten Versuch starten</button>
+    <button class="btn ghost" data-action="talkPrep">Stichworte ändern</button>`}
     ${versuch === 1 ? '<button class="linkbtn" data-action="talkOther">Lieber ein freies Thema ›</button>' : ''}`;
 
   if (t.phase === 'intro') return `
     <div class="bar">${back}<span class="mute small">${t.boss ? 'Boss: Sprech-Teil' : sitName(t.topic.sit)}</span></div>
     <h1>Sprech-Challenge</h1>
     ${fadenCard(t, t.boss ? '' : '<button class="linkbtn" data-action="talkOther">Andere Frage</button>')}
-    <div class="times" role="group" aria-label="Länge wählen">
-      ${P.LENGTHS.map(l => {
-        const open = P.availableLengths(sp).includes(l) || t.boss;
-        return `<button class="time" ${open ? `data-len="${l}"` : 'disabled'} aria-pressed="${l === t.length}">${open ? l : ic('lock')}<small>Sek</small></button>`;
-      }).join('')}
-    </div>
+    ${laengen(t)}
+    <p class="small mute" style="text-align:center">Die nächste Länge wird frei, wenn du zweimal alle vier Schritte sagst.</p>
     <div class="card tipcard"><b class="small">So geht's</b>
       <ul class="bridges">
         <li><b>Sprechen:</b> Die App nimmt auf und misst Pausen und Tempo.</li>
         <li><b>Anhören:</b> Du tippst bei jedem "äh" oder "ähm".</li>
         <li><b>Ziel:</b> Lieber eine kurze Pause als ein ähm. Eine Pause wirkt souverän.</li>
       </ul></div>
-    <button class="btn" data-action="talkRec">Aufnahme starten</button>
-    <p class="small mute" style="text-align:center">Nächste Länge frei ab höchstens ${P.UNLOCK_FPM} Füllwörtern pro Minute.</p>`;
+    ${startKnoepfe}`;
+
+  if (t.phase === 'prep') return prepScreen(t);
 
   if (t.phase === 'rec') return `
     <div class="bar">${back}<span class="tag">Aufnahme</span></div>
     <h1 class="frage">${t.topic.text}</h1>
-    <ol class="schritte kurz">${schritte(t.topic, t.format).map(([name, hint]) => `<li>${t.format === 'drei' ? '' : `<small>${name}</small>`}<b>${hint}</b></li>`).join('')}</ol>
+    ${spickzettel(t)}
     <div class="talkclock klein"><b id="talkClock">${t.length}</b><small>Sekunden</small></div>
     ${WAVE}
     <p class="live" id="live">${t.srError ? '' : 'Mitschrift startet, sobald du sprichst...'}</p>
@@ -2139,9 +2212,9 @@ function sprechen() {
   const best = sp.best[r.length];
   return `
     <div class="bar"><span></span></div>
-    <h1>${r.fpm <= P.UNLOCK_FPM ? 'Souverän!' : 'Gut gemacht.'}</h1>
+    <h1>${r.fpm <= P.GOOD_FPM ? 'Souverän!' : 'Gut gemacht.'}</h1>
     <p class="mute">${r.seconds} Sekunden gesprochen.</p>
-    ${r.unlockedNow ? `<div class="card deep"><b class="lemon">Neue Stufe frei: ${r.unlockedNow} Sekunden</b></div>` : ''}
+    ${fadenErgebnis(t)}
     ${r.newBest ? '<div class="card deep"><b class="lemon">Neuer Bestwert!</b></div>' : ''}
     <div class="card">
       <div class="statgrid">
@@ -2270,7 +2343,15 @@ const actions = {
   placement() { startDrill('test', null, null, false); },
   talkStart() { startTalk(!!state.current); },
   bossTalk() { const wid = G.WORLDS[drill.wi].id; startTalk(drill.fromRound && !!state.current, BOSS_THEMEN[wid], 60); },
-  talkOther() { talk.skip++; talk.topic = speakTopic(dayIndex(today()), talk.skip); talk.format = talk.topic.format; talk.length = state.progress.speak?.unlocked || P.LENGTHS[0]; render(); },
+  talkOther() { talk.skip++; talk.topic = speakTopic(dayIndex(today()), talk.skip); talk.format = talk.topic.format; talk.worte = ['', '', '', '']; render(); },
+  talkPrep() { talk.phase = 'prep'; talk.prepEnd = Date.now() + P.PREP_SECONDS * 1000; render(); window.scrollTo(0, 0); prepTick(); },
+  prepBack() { talk.phase = 'intro'; render(); window.scrollTo(0, 0); },
+  talkMehr() { talk.mehr = !talk.mehr; render(); },
+  fadenSave() {
+    const r = P.recordSteps(state.progress.speak, { format: talk.format, length: talk.length, seconds: talk.result.seconds, hilfe: talk.result.hilfe, done: talk.haken });
+    commit({ ...state, progress: { ...state.progress, speak: r.speak } });
+    talk.faden = r; render(); autoSync();
+  },
   talkRec() { startAudio(talk, { screen: 'sprechen', onStart: () => { talk.phase = 'rec'; }, onReady: () => { talk.phase = 'listen'; render(); } }); },
   talkStop() { stopAudio(false); },
   ahm(n = 1) { talk.ahm = Math.max(0, talk.ahm + n); const el = document.getElementById('ahmCount'); if (el) el.textContent = talk.ahm; },
@@ -2285,10 +2366,11 @@ const actions = {
   gramUeben() { startDrill('gram', null, null, false); },
   gramHolen() { buildExercises(null); },
   talkAgain() {
-    if (!talk.topic.begriffe) { const { topic, skip, format, length } = talk; startTalk(talk.fromRound, talk.boss ? topic : null, talk.length); Object.assign(talk, { topic, skip, format, length }); render(); return; }
+    if (!talk.topic.begriffe) { const { topic, skip, format, length, worte, mehr } = talk; startTalk(talk.fromRound, talk.boss ? topic : null, talk.length); Object.assign(talk, { topic, skip, format, length, worte, mehr }); render(); return; }
     // After the second try a new pair starts.
     if (talk.audioUrl) URL.revokeObjectURL(talk.audioUrl);
-    Object.assign(talk, freshTake(), talk.tries.length >= 2 ? { tries: [] } : {});
+    const fehlte = talk.tries.length === 1 && talk.faden ? fehlt(talk, talk.haken) : '';
+    Object.assign(talk, freshTake(), { fehlte }, talk.tries.length >= 2 ? { tries: [] } : {});
     render(); window.scrollTo(0, 0);
   },
   readStart() { startRead(!!state.current); },
@@ -2574,7 +2656,7 @@ $app.addEventListener('submit', async e => {
 
 $app.addEventListener('click', e => {
   if (e.target.dataset.pt) { toast(e.target.dataset.pt); return; }
-  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-art],[data-len],[data-format],[data-ans],[data-mode],[data-weak],[data-theme-set],[data-freund],[data-frja],[data-frweg]');
+  const el = e.target.closest('[data-go],[data-action],[data-min],[data-level],[data-pick],[data-chip],[data-unpick],[data-topic],[data-esel],[data-art],[data-len],[data-format],[data-haken],[data-ans],[data-mode],[data-weak],[data-theme-set],[data-freund],[data-frja],[data-frweg]');
   if (!el) return;
   goingBack = el.textContent.trim().startsWith('‹');
   if (el.dataset.go) show(el.dataset.go);
@@ -2592,7 +2674,8 @@ $app.addEventListener('click', e => {
   else if (el.dataset.min) { pickedMinutes = Number(el.dataset.min); render(); }
   else if (el.dataset.themeSet) { window.appTheme?.set(el.dataset.themeSet); render(); }
   else if (el.dataset.mode) { setReadMode(el.dataset.mode); render(); }
-  else if (el.dataset.format) { talk.format = el.dataset.format; render(); }
+  else if (el.dataset.format) { if (talk.format !== el.dataset.format) talk.worte = ['', '', '', '']; talk.format = el.dataset.format; render(); }
+  else if (el.dataset.haken) { const i = Number(el.dataset.haken); talk.haken[i] = !talk.haken[i]; render(); $app.querySelector(`[data-haken="${i}"]`)?.focus({ preventScroll: true }); }
   else if (el.dataset.len) { talk.length = Number(el.dataset.len); render(); }
   else if (el.dataset.ans) { const [q, o] = el.dataset.ans.split('-').map(Number); lese.answers[q] = o; render(); }
   else actions[el.dataset.action]?.();
@@ -2726,7 +2809,17 @@ for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, (
 
 // 'play' does not bubble, so it is caught on the way down.
 $app.addEventListener('play', () => { if (talk && screen === 'sprechen') talk.heard = true; }, true);
-$app.addEventListener('input', e => { if (e.target.id === 'synSearch') filterSyn(e.target.value); });
+$app.addEventListener('input', e => {
+  if (e.target.id === 'synSearch') filterSyn(e.target.value);
+  if (e.target.dataset.wort && talk) talk.worte[e.target.dataset.wort] = e.target.value;
+});
+// Return on the keyboard goes to the next keyword, after the last one the keyboard closes.
+$app.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.dataset.wort) return;
+  e.preventDefault();
+  const next = $app.querySelector(`[data-wort="${Number(e.target.dataset.wort) + 1}"]`);
+  if (next) next.focus(); else e.target.blur();
+});
 
 $app.addEventListener('change', async e => {
   if (e.target.id !== 'importIn') return;

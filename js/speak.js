@@ -3,12 +3,14 @@
 // (iOS drops "ähm", so those are tapped by hand while listening back).
 
 export const FRAME_MS = 50;
-export const LENGTHS = [30, 60, 90, 120];   // seconds, the ladder
+export const LENGTHS = [60, 90, 120];       // seconds, the ladder. Four steps need at least a minute.
 export const PAUSE_SHORT = 700;             // ms, a pause you can hear
 export const PAUSE_LONG = 1500;             // ms, a pause that feels like a gap
-// Unlock the next length: at most 2 fillers per minute and at most 2 long pauses in one run.
-export const UNLOCK_FPM = 2;
-export const UNLOCK_LONG_PAUSES = 2;
+export const PREP_SECONDS = 60;             // time to think before a recording
+export const GOOD_FPM = 2;                  // fillers per minute that sound confident
+// Two recordings with all four steps: less help in this format, and the next length opens.
+export const NEEDED = 2;
+export const STUFEN = 3;   // 1 = questions and own keywords, 2 = own keywords, 3 = only the question
 
 export const WORD_FILLERS = ['also', 'halt', 'quasi', 'sozusagen', 'irgendwie', 'eigentlich', 'genau'];
 // Short phrases that buy time. Counted like the single words.
@@ -103,7 +105,7 @@ export function summarize({ seconds, frames, text, ahm, frameMs = FRAME_MS }) {
 
 export function emptySpeak() { return { unlocked: LENGTHS[0], runs: [], best: {} }; }
 
-// Adds a run, keeps the best (fewest fillers per minute) per length, unlocks the next length.
+// Adds a run and keeps the best (fewest fillers per minute) per length.
 export function recordRun(speak, run) {
   const s = { ...emptySpeak(), ...(speak || {}) };
   const runs = [...s.runs, run].slice(-200);
@@ -112,19 +114,31 @@ export function recordRun(speak, run) {
   const fullLength = run.seconds >= run.length * 0.9;
   let newBest = false;
   if (fullLength && (!prev || run.fpm < prev.fpm)) { best[run.length] = { fpm: run.fpm, fillerTotal: run.fillerTotal, date: run.date }; newBest = !!prev; }
-  let unlocked = s.unlocked, unlockedNow = null;
-  const next = LENGTHS[LENGTHS.indexOf(run.length) + 1];
-  if (next && run.length === s.unlocked && fullLength && run.fpm <= UNLOCK_FPM && run.longPauses <= UNLOCK_LONG_PAUSES) {
-    unlocked = next; unlockedNow = next;
-  }
-  return { speak: { unlocked, runs, best }, newBest, unlockedNow };
+  return { speak: { ...s, runs, best }, newBest };
 }
 
-export const availableLengths = speak => LENGTHS.filter(l => l <= (speak?.unlocked || LENGTHS[0]));
+// Longest open length. States from before 22.12.2026 may still say 30.
+export const topLength = speak => Math.max(speak?.unlocked || 0, LENGTHS[0]);
+export const availableLengths = speak => LENGTHS.filter(l => l <= topLength(speak));
+
+/* ---------- the four steps of a format ---------- */
+
+export const stufe = (speak, format) => speak?.faden?.[format]?.stufe || 1;
+
+// Which steps were said (done: four booleans), saved once per recording, into the newest run.
+// hilfe = the help that was on the screen. With more help than the own level it does not count for the level.
+export function recordSteps(speak, { format, length, seconds, hilfe, done }) {
+  const s = { ...emptySpeak(), ...(speak || {}) }, alle = done.length > 0 && done.every(Boolean);
+  const runs = s.runs.map((r, i) => i === s.runs.length - 1 ? { ...r, format, hilfe, schritte: done } : r);
+  let { stufe: st = 1, n = 0 } = s.faden?.[format] || {}, stufeNeu = null;
+  if (alle && hilfe >= st && st < STUFEN && ++n >= NEEDED) { st++; n = 0; stufeNeu = st; }
+  let unlocked = topLength(s), ln = s.voll || 0, unlockedNow = null;
+  const next = LENGTHS[LENGTHS.indexOf(length) + 1];
+  if (alle && next && length === unlocked && seconds >= length * 0.75 && ++ln >= NEEDED) { unlocked = unlockedNow = next; ln = 0; }
+  return { speak: { ...s, runs, unlocked, voll: ln, faden: { ...s.faden, [format]: { stufe: st, n } } }, alle, stufeNeu, unlockedNow };
+}
 
 /* ---------- summary of a text: terms, two tries, curve ---------- */
-
-export const SUM_LENGTH = 60;
 
 const flat = s => s.toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss');
 const stem = w => { for (const e of ['en', 'er', 'es', 'em', 'e', 'n', 's', 't']) if (w.endsWith(e) && w.length - e.length >= 5) return w.slice(0, -e.length); return w; };
@@ -164,10 +178,10 @@ export function compareRuns(a, b) {
 }
 
 // One thing to change in the second try. The biggest problem first.
-export function nextFocus(r, length = SUM_LENGTH) {
-  if (r.seconds < length * 0.75) return 'Sprich die ganze Minute. Fehlt dir etwas, sag, was du selbst darüber denkst.';
-  if (r.longPauses > 2) return 'Weniger lange Pausen. Leg vorher drei Punkte fest: Worum geht es? Was ist wichtig? Was denkst du?';
-  if (r.fpm > UNLOCK_FPM) return 'Weniger Füllwörter. Mach an der Stelle einfach den Mund zu und atme kurz.';
+export function nextFocus(r, length = LENGTHS[0]) {
+  if (r.seconds < length * 0.75) return 'Nutze die ganze Zeit. Fehlt dir etwas, sag, was du selbst darüber denkst.';
+  if (r.longPauses > 2) return 'Weniger lange Pausen. Schreib dir vorher zu jedem Schritt ein Stichwort auf.';
+  if (r.fpm > GOOD_FPM) return 'Weniger Füllwörter. Mach an der Stelle einfach den Mund zu und atme kurz.';
   if (r.transcript && r.terms < 2) return 'Bau zwei Begriffe aus dem Text ein. So bleiben sie hängen.';
   return 'Das war schon gut. Sprich jetzt etwas ruhiger und beende jeden Satz sauber.';
 }

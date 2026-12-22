@@ -135,7 +135,7 @@ Deno.test('summary: pauses in seconds, comparison and focus', () => {
   assertEquals(r.fillers, { 'sag ich mal': 1 });
   const a = { ...r, terms: 1 }, b = { ...r, spoken: 40, longestPause: 2, terms: 3 };
   assertEquals(P.compareRuns(a, b).map(x => x.better), [1, 1, 0, 0, 1]);
-  assert(P.nextFocus({ ...r, terms: 1 }).startsWith('Sprich die ganze Minute'));
+  assert(P.nextFocus({ ...r, terms: 1 }).startsWith('Nutze die ganze Zeit'));
   assert(P.nextFocus({ seconds: 60, longPauses: 0, fpm: 0, transcript: true, terms: 1 }).includes('Begriffe'));
 });
 

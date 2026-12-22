@@ -38,21 +38,42 @@ Deno.test('summary adds tapped ähm to fillers, per minute', () => {
   assertEquals(P.summarize({ seconds: 30, frames: l(600), text: '', ahm: 0 }).transcript, false);
 });
 
-Deno.test('ladder: a clean full run unlocks the next length, best = fewest fillers per minute', () => {
-  const run = (length, fpm, extra = {}) => ({ length, seconds: length, fpm, fillerTotal: fpm, longPauses: 0, date: '2026-12-14', ...extra });
-  let r = P.recordRun(null, run(30, 4));
-  assertEquals(r.speak.unlocked, 30);           // too many fillers
-  r = P.recordRun(r.speak, run(30, 2, { longPauses: 3 }));
-  assertEquals(r.speak.unlocked, 30);           // too many long pauses
-  assertEquals(r.newBest, true);                // 2 beats 4
-  r = P.recordRun(r.speak, run(30, 1, { seconds: 12 }));
-  assertEquals(r.speak.unlocked, 30);           // stopped early
-  assertEquals(r.speak.best[30].fpm, 2);        // early stop is no best either
-  r = P.recordRun(r.speak, run(30, 0));
-  assertEquals(r.unlockedNow, 60);
-  assertEquals(P.availableLengths(r.speak), [30, 60]);
-  r = P.recordRun(r.speak, run(30, 0));
-  assertEquals(r.speak.unlocked, 60);           // practicing an old length does not skip ahead
+const run = (length, fpm, extra = {}) => ({ length, seconds: length, fpm, fillerTotal: fpm, longPauses: 0, date: '2026-12-14', ...extra });
+
+Deno.test('best = fewest fillers per minute, an early stop is no best', () => {
+  let r = P.recordRun(null, run(60, 4));
+  r = P.recordRun(r.speak, run(60, 2));
+  assertEquals(r.newBest, true);
+  r = P.recordRun(r.speak, run(60, 1, { seconds: 12 }));
+  assertEquals(r.speak.best[60].fpm, 2);
+});
+
+Deno.test('steps: two complete recordings mean less help in this format and the next length', () => {
+  const ja = [true, true, true, true], say = (speak, extra = {}) => P.recordSteps(P.recordRun(speak, run(60, 5)).speak, { format: 'mat', length: 60, seconds: 60, hilfe: 1, done: ja, ...extra });
+  let r = say(null);
+  assertEquals([r.alle, r.stufeNeu, r.unlockedNow, P.stufe(r.speak, 'mat')], [true, null, null, 1]);
+  assertEquals(r.speak.runs[0].schritte, ja);
+  r = say(r.speak, { done: [true, false, true, true] });      // a missing step counts for nothing, but takes nothing away
+  assertEquals([r.alle, P.stufe(r.speak, 'mat'), P.topLength(r.speak)], [false, 1, 60]);
+  r = say(r.speak);
+  assertEquals([r.stufeNeu, r.unlockedNow], [2, 90]);
+  assertEquals([P.stufe(r.speak, 'mat'), P.stufe(r.speak, 'star')], [2, 1]);
+  assertEquals(P.availableLengths(r.speak), [60, 90]);
+  r = say(say(r.speak, { hilfe: 1 }).speak, { hilfe: 1 });    // extra help on the screen: no higher level
+  assertEquals([P.stufe(r.speak, 'mat'), P.topLength(r.speak)], [2, 90]);
+  r = say(say(r.speak, { hilfe: 2 }).speak, { hilfe: 2 });
+  r = say(say(r.speak, { hilfe: 3 }).speak, { hilfe: 3 });
+  assertEquals(P.stufe(r.speak, 'mat'), 3);                   // the top stays the top
+});
+
+Deno.test('lengths: an early stop opens nothing, old states with 30 seconds start at 60', () => {
+  const ja = [true, true, true, true], o = { format: 'prep', length: 60, hilfe: 1, done: ja };
+  let s = { unlocked: 30, runs: [run(30, 1)], best: { 30: { fpm: 1 } } };
+  assertEquals([P.topLength(s), P.availableLengths(s)], [60, [60]]);
+  s = P.recordSteps(P.recordSteps(s, { ...o, seconds: 30 }).speak, { ...o, seconds: 30 }).speak;
+  assertEquals([P.topLength(s), s.best[30].fpm], [60, 1]);
+  s = P.recordRun({ unlocked: 90, runs: [], best: {}, faden: { mat: { stufe: 2, n: 1 } }, voll: 1 }, run(90, 0)).speak;
+  assertEquals([s.unlocked, s.voll, P.stufe(s, 'mat')], [90, 1, 2]);   // a new run keeps all of it
 });
 
 Deno.test('topics: 32 days show 32 different topics, situations alternate', async () => {
