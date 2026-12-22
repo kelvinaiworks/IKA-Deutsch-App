@@ -2,6 +2,7 @@ import { TIME_OPTIONS, BLOCKS, buildRound, localDate, dayIndex, isLoudDay } from
 import * as S from './store.js';
 import * as G from './game.js';
 import { VERSION } from './version.js';
+import * as U from './update.js';
 import * as Y from './sync.js';
 import * as O from './konto.js';
 import * as F from './freunde.js';
@@ -34,7 +35,7 @@ let screen = 'home';
 let pickedMinutes = state.settings.lastMinutes || 15;
 let tick = null;
 let wakeLock = null;
-let reloadWhenHome = false;
+let updateReady = false;   // a new version is installed and waits for a quiet moment
 let persisted = null; // answer of navigator.storage.persist(), shown in settings
 let sync = Y.loadSync();
 let syncing = false;
@@ -216,6 +217,7 @@ setInterval(() => {
   if (practising()) unsaved += T.activeSeconds(lastBeat, now, lastInput, handsFree);
   lastBeat = now;
   if (unsaved >= 15) flushPractice();
+  loadUpdate();
 }, 1000);
 
 /* ---------- helpers ---------- */
@@ -252,6 +254,21 @@ async function keepAwake(on) {
   } catch (_) { /* not supported or denied: the app still works */ }
 }
 
+/* ---------- new version ---------- */
+const PLACE_KEY = 'ika-deutsch-nach-update';
+// moving: the person is changing screens anyway, so there is no need to wait for a pause.
+function loadUpdate(moving = false) {
+  if (!updateReady || document.visibilityState !== 'visible') return false;
+  const typing = !moving && [...$app.querySelectorAll('input, textarea')].some(i => i === document.activeElement || (i.value && i.value !== i.defaultValue && !['checkbox', 'radio', 'range'].includes(i.type)));
+  const busy = !!audio || !!drag || sliding || syncing || kontoBusy || !!talk?.gram?.loading || !!ueb.loading;
+  if (!U.mayReload({ screen, trail, busy, typing, idle: moving ? Infinity : Date.now() - lastInput })) return false;
+  updateReady = false;
+  flushPractice();
+  sessionStorage.setItem(PLACE_KEY, JSON.stringify({ screen, root, trail, y: moving ? 0 : window.scrollY, at: Date.now() }));
+  location.reload();
+  return true;
+}
+
 /* ---------- screens ---------- */
 function show(name) {
   flushPractice();
@@ -265,7 +282,7 @@ function show(name) {
   clearInterval(tick);
   clearTimeout(autoNext);
   if (name === 'home' && !state.current) keepAwake(false);
-  if (name === 'home' && reloadWhenHome) { location.reload(); return; }
+  if (loadUpdate(true)) return;
   render();
   window.scrollTo(0, goingBack ? scrollAt[name] || 0 : 0);
   const h = $app.querySelector('h1');
@@ -2735,7 +2752,16 @@ const invited = O.signedIn(konto) ? '' : F.inviteFrom(location.hash);
 if (invited) { box.set({ ...konto, invite: invited }); screen = standalone ? 'konto' : 'willkommen'; }
 // The app was closed while the code was being looked up, or right after it was typed in: go on there.
 if (O.waitingFor(konto) || (O.signedIn(konto) && konto.owner !== konto.userId)) screen = 'konto';
+// Right after an update: go on where the person was.
+const zurueck = screen === 'home' ? U.placeFrom(sessionStorage.getItem(PLACE_KEY)) : null;
+sessionStorage.removeItem(PLACE_KEY);
+if (zurueck) { screen = zurueck.screen; root = zurueck.root; trail = zurueck.trail; }
 render();
+if (zurueck) {
+  window.scrollTo(0, zurueck.y || 0);
+  if (screen === 'freunde') { ladeFreunde(true); ladeEinladung(); }
+  toast('Neue Version geladen');
+}
 if (O.signedIn(konto) && konto.owner !== konto.userId) kontoStart();
 autoSync(); // catch up on rounds that could not be sent last time
 window.addEventListener('online', () => autoSync());
@@ -2752,13 +2778,24 @@ window.addEventListener('online', () => autoSync());
   try { persisted = navigator.storage?.persist ? await navigator.storage.persist() : null; } catch (_) {}
 })();
 
-// Offline support. A new version takes over in the background and is loaded on the next home screen.
+// Offline support. A new version is installed in the background, loadUpdate() brings it onto the screen.
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  // iOS keeps the app in memory for days, and the browser only looks for a new version on a real start.
+  // So the app asks itself: on every return to it, and now and then while it is open.
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    let last = Date.now();
+    const check = (gap = 0) => {
+      if (document.visibilityState !== 'visible' || Date.now() - last < gap) return;
+      last = Date.now(); reg.update().catch(() => {});   // offline: next time
+    };
+    document.addEventListener('visibilitychange', () => check(5000));
+    window.addEventListener('online', () => check());
+    setInterval(() => check(U.CHECK_EVERY), 60000);
+  }).catch(() => {});
   let first = !navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (first) { first = false; return; }
-    if (screen === 'home') location.reload(); else reloadWhenHome = true;
+    updateReady = true;
   });
 }
 
