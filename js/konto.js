@@ -43,12 +43,13 @@ export function errorText(status, code = '') {
   return `Das hat nicht geklappt (Fehler ${status}). Versuch es später noch mal.`;
 }
 
-async function http(fetchFn, method, path, { token, body, prefer } = {}) {
+// raw: a Blob sent as it is (the recording for the grammar check), instead of JSON.
+async function http(fetchFn, method, path, { token, body, prefer, raw } = {}) {
   try {
     const r = await fetchFn(BASE + path, {
       method,
-      headers: { apikey: KEY, 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(prefer ? { Prefer: prefer } : {}) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      headers: { apikey: KEY, 'Content-Type': raw ? raw.type || 'audio/mp4' : 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(prefer ? { Prefer: prefer } : {}) },
+      ...(raw ? { body: raw } : body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const data = await r.json().catch(() => null);
     return { ok: r.ok, status: r.status, data, code: data?.code === 'P0001' ? data.message : data?.error_code || data?.code || '' };
@@ -93,6 +94,13 @@ async function call(box, method, path, opts = {}, fetchFn = fetch) {
   // A wrong clock on the device hides an expired token. One refresh settles it.
   if (r.status !== 401 || await refresh(box, fetchFn) !== 200) return r;
   return http(fetchFn, method, path, { ...opts, token: box.get().access });
+}
+
+// The recording goes to the server function, which hands it to Gemini and does not keep it.
+export async function checkGrammar(box, blob, fetchFn = fetch) {
+  const r = await call(box, 'POST', '/functions/v1/grammatik', { raw: blob }, fetchFn);
+  if (r.ok && r.data && Array.isArray(r.data.fehler)) return { ok: true, transkript: r.data.transkript || '', fehler: r.data.fehler };
+  return { ok: false, error: r.data?.error || errorText(r.status, r.code) };
 }
 
 export async function endSession(box, fetchFn = fetch) { await call(box, 'POST', '/auth/v1/logout?scope=local', {}, fetchFn); }

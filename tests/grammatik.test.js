@@ -1,0 +1,91 @@
+import { assertEquals } from 'jsr:@std/assert@1';
+import { cleanErrors, judge, analyse, THEMEN } from '../supabase/functions/grammatik/lib.js';
+import { TOPICS } from '../js/content/wissen.js';
+
+globalThis.GRAMMATIK_WAIT = 0;
+const T = 'Ich habe mit den Kunde gesprochen. Wir fahren in die Büro.';
+
+Deno.test('every error topic is a topic of the app', () => {
+  const ids = new Set(TOPICS.map(t => t.id));
+  for (const k of Object.keys(THEMEN)) assertEquals(ids.has(k), true, k);
+});
+
+Deno.test('errors not quoted from the transcript, unchanged or doubled are dropped', () => {
+  const out = cleanErrors([
+    { falsch: 'mit den Kunde', richtig: 'mit dem Kunden', thema: 'artikel-faelle', erklaerung: 'Dativ.' },
+    { falsch: 'MIT DEN KUNDE', richtig: 'mit dem Kunden', thema: 'artikel-faelle', erklaerung: 'doppelt' },
+    { falsch: 'mit dem Chef', richtig: 'mit dem Chef', thema: 'genus', erklaerung: 'gleich' },
+    { falsch: 'von meinen Chef', richtig: 'von meinem Chef', thema: 'praepositionen', erklaerung: 'nicht im Text' },
+    { falsch: 'in die Büro', richtig: 'ins Büro', thema: 'erfunden', erklaerung: 'falsches Thema' },
+    null,
+  ], T);
+  assertEquals(out, [{ falsch: 'mit den Kunde', richtig: 'mit dem Kunden', thema: 'artikel-faelle', erklaerung: 'Dativ.' }]);
+  assertEquals(cleanErrors('kaputt', T), []);
+});
+
+const reply = (status, text) => Promise.resolve(new Response(
+  JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status }));
+
+Deno.test('busy Gemini is tried again, then a 503 goes to the app', async () => {
+  let calls = 0;
+  const busy = () => { calls++; return reply(503, ''); };
+  let err;
+  try { await judge(T, 'k', busy); } catch (e) { err = e; }
+  assertEquals([calls, err.status], [2, 503]);
+});
+
+Deno.test('analyse: transcript first, then the judged errors', async () => {
+  const seen = [];
+  const fake = (url, init) => {
+    const body = JSON.parse(init.body);
+    seen.push([url.split('/models/')[1].split(':')[0], init.headers['x-goog-api-key'], !!body.contents[0].parts[1]?.inline_data]);
+    return seen.length === 1 ? reply(200, T)
+      : reply(200, JSON.stringify({ fehler: [{ falsch: 'in die Büro', richtig: 'in das Büro', thema: 'genus', erklaerung: 'Büro ist sächlich.' }] }));
+  };
+  const r = await analyse(new Uint8Array([1, 2, 3]), 'audio/mp4', 'geheim', fake);
+  assertEquals(seen, [['gemini-flash-lite-latest', 'geheim', true], ['gemini-flash-latest', 'geheim', false]]);
+  assertEquals(r, { transkript: T, fehler: [{ falsch: 'in die Büro', richtig: 'in das Büro', thema: 'genus', erklaerung: 'Büro ist sächlich.' }] });
+});
+
+import * as G2 from '../js/grammatik.js';
+
+const F = [
+  { falsch: 'mit den Kunde', richtig: 'mit dem Kunden', thema: 'artikel-faelle', erklaerung: 'Dativ.' },
+  { falsch: 'in die Büro', richtig: 'ins Büro', thema: 'genus', erklaerung: 'sächlich' },
+];
+
+Deno.test('recordCheck keeps the errors and word count, not more than MAX_RUNS', () => {
+  let g = G2.recordCheck(undefined, { date: '2026-12-22', topic: 'x', transkript: T, fehler: F });
+  assertEquals(g.runs[0], { date: '2026-12-22', topic: 'x', words: 11, fehler: F });
+  for (let i = 0; i < G2.MAX_RUNS + 5; i++) g = G2.recordCheck(g, { date: '2026-12-22', transkript: 'a b', fehler: [] });
+  assertEquals(g.runs.length, G2.MAX_RUNS);
+});
+
+Deno.test('stats count per topic in the window, most first', () => {
+  let g = G2.recordCheck(G2.emptyGrammatik(), { date: '2026-11-01', transkript: T, fehler: F });   // too old
+  g = G2.recordCheck(g, { date: '2026-12-20', transkript: T, fehler: F });
+  g = G2.recordCheck(g, { date: '2026-12-22', transkript: T, fehler: [F[1]] });
+  const s = G2.stats(g, '2026-12-22');
+  assertEquals([s.runs, s.fehler, s.words, s.per100], [2, 3, 22, 13.6]);
+  assertEquals(s.themen.map(t => [t.thema, t.n]), [['genus', 2], ['artikel-faelle', 1]]);
+  assertEquals(G2.stats(G2.emptyGrammatik(), '2026-12-22').per100, null);
+});
+
+Deno.test('markText escapes and marks each wrong part', () => {
+  const esc = s => s.replace(/</g, '&lt;');
+  assertEquals(G2.markText('Ich <b> mit den Kunde', [F[0], { falsch: 'fehlt' }], esc), 'Ich &lt;b> <mark>mit den Kunde</mark>');
+});
+
+import * as O from '../js/konto.js';
+
+Deno.test('checkGrammar sends the recording as it is, with the user token', async () => {
+  let k = { ...O.emptyKonto(), access: 'tok', refresh: 'r', expiresAt: Date.now() + 3600e3 };
+  const box = { get: () => k, set: x => { k = x; } };
+  const blob = new Blob([new Uint8Array(2000)], { type: 'audio/mp4' });
+  let seen;
+  const ok = await O.checkGrammar(box, blob, (url, init) => { seen = [url, init.headers.Authorization, init.headers['Content-Type'], init.body]; return Promise.resolve(new Response(JSON.stringify({ transkript: T, fehler: F }))); });
+  assertEquals(seen, [O.BASE + '/functions/v1/grammatik', 'Bearer tok', 'audio/mp4', blob]);
+  assertEquals(ok, { ok: true, transkript: T, fehler: F });
+  const busy = await O.checkGrammar(box, blob, () => Promise.resolve(new Response(JSON.stringify({ error: 'Gemini ist gerade überlastet.' }), { status: 503 })));
+  assertEquals(busy, { ok: false, error: 'Gemini ist gerade überlastet.' });
+});

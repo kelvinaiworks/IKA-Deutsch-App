@@ -5,6 +5,7 @@ import { VERSION } from './version.js';
 import * as Y from './sync.js';
 import * as O from './konto.js';
 import * as F from './freunde.js';
+import * as GR from './grammatik.js';
 import * as D from './drill.js';
 import * as C from './cards.js';
 import { TOPICS, LEVEL_TOPIC } from './content/wissen.js';
@@ -58,16 +59,16 @@ const ROOT = { home: 1, alle: 1, fortschritt: 1 };
 const NAMES = {
   home: ['Start', 'Zum Start'], alle: ['Üben', 'Zurück zu Üben'], fortschritt: ['Stand', 'Zurück zum Stand'], runde: ['Runde', 'Zurück zur Runde'],
   einstellungen: ['Einstellungen', 'Zu den Einstellungen'], konto: ['Konto', 'Zum Konto'], freunde: ['Freunde', 'Zu den Freunden'],
-  schwach: ['Schwachstellen', 'Zu den Schwachstellen'], karte: ['Karte', 'Zur Karte'], synonyme: ['Synonyme', 'Zu den Synonymen'], esel: ['Eselsbrücken', 'Zu den Eselsbrücken'], artikel: ['Artikel', 'Zu den Artikeln'],
+  schwach: ['Schwachstellen', 'Zu den Schwachstellen'], grammatik: ['Fehler', 'Zu deinen Fehlern'], karte: ['Karte', 'Zur Karte'], synonyme: ['Synonyme', 'Zu den Synonymen'], esel: ['Eselsbrücken', 'Zu den Eselsbrücken'], artikel: ['Artikel', 'Zu den Artikeln'],
   wissen: ['Erklärungen', 'Zu den Erklärungen'], thema: ['Erklärung', 'Zur Erklärung'], ueben: ['Übung', 'Zurück zur Übung'], skala: ['Lesetempo', 'Zum Lesetempo'],
   lesen: ['Lesen', 'Zurück zum Lesen'], karten: ['Lernkarten', 'Zu den Lernkarten'], sprechen: ['Sprechen', 'Zurück zum Sprechen'],
 };
 let trail = [];         // the screens you came through (trail.js)
-const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, einstellungen: 1, konto: 1, freunde: 1, schwach: 1, karte: 1, synonyme: 1, esel: 1, artikel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
+const alive = name => ({ runde: state.current, ueben: drill, lesen: lese, sprechen: talk, karten: flash?.queue.length, thema: topicId, einstellungen: 1, konto: 1, freunde: 1, schwach: 1, grammatik: 1, karte: 1, synonyme: 1, esel: 1, artikel: 1, wissen: 1, skala: 1, home: 1, alle: 1, fortschritt: 1 })[name];
 const prev = () => previous(trail, alive, state.current ? 'runde' : root);
 const backBtn = (action = 'back') => `<button class="icon-btn" data-action="${action}">‹ ${NAMES[prev()][0]}</button>`;
 // Only where nothing is running: inside an exercise the bar would be a way to lose the place by accident.
-const NAV_SCREENS = ['home', 'alle', 'fortschritt', 'schwach', 'karte', 'synonyme', 'esel', 'artikel', 'wissen', 'skala', 'freunde', 'freund'];
+const NAV_SCREENS = ['home', 'alle', 'fortschritt', 'schwach', 'grammatik', 'karte', 'synonyme', 'esel', 'artikel', 'wissen', 'skala', 'freunde', 'freund'];
 
 const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const today = () => localDate();
@@ -282,7 +283,7 @@ const say = text => { document.getElementById('say').textContent = text; };
 const scrollAt = {};      // list screens keep their place
 let goingBack = false;    // set while a "‹" button is handled
 
-const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, artikel, schwach, fortschritt, konto: kontoSeite, freunde: freundeSeite, freund: freundSeite, willkommen };
+const views = { home, alle, zeit, runde, ende, einstellungen, karte, ueben, wissen, thema, sprechen, lesen, tempo, skala, synonyme, karten, esel, artikel, schwach, grammatik, fortschritt, konto: kontoSeite, freunde: freundeSeite, freund: freundSeite, willkommen };
 function render() {
   // Only new content fades in. An answer or a selection changes in place, without the page flashing.
   const key = viewKey();
@@ -467,6 +468,11 @@ function fortschritt() {
       ${ic('right', 'chev')}
     </button>
     ${speakCurves() || '<div class="card"><h2>Sprechen</h2><p class="small mute">Noch keine Aufnahme. Nach der ersten siehst du hier deine Füllwörter, Pausen und dein Tempo.</p><button class="btn" data-action="talkStart">Erste Aufnahme</button></div>'}
+    <button class="card cardbtn" data-action="gramOpen">
+      <h2 style="margin:0">Grammatik beim Sprechen</h2>
+      <span class="small mute">${(() => { const g = GR.stats(state.progress.grammatik, today()); return g.runs ? `${nPl(g.fehler, 'Fehler', 'Fehler')} in 30 Tagen${g.themen[0] ? `, am häufigsten: ${O.esc(topicTitle(g.themen[0].thema))}` : ''}` : 'Deine häufigsten Fehler aus den Aufnahmen'; })()}</span>
+      ${ic('right', 'chev')}
+    </button>
     <button class="card cardbtn" data-action="skala">
       <h2 style="margin:0">Lesetempo</h2>
       <span class="small mute">Skala und Verlauf, leise und laut</span>
@@ -1755,7 +1761,7 @@ function talkCard() {
 }
 
 // One recording. A summary has two of them (talk.tries keeps the results).
-const freshTake = () => ({ phase: 'intro', ahm: 0, heard: false, text: '', frames: [], srError: null, audioUrl: null, result: null });
+const freshTake = () => ({ phase: 'intro', ahm: 0, heard: false, text: '', frames: [], srError: null, audioUrl: null, audioBlob: null, gram: null, result: null });
 
 function newTalk(fromRound, bossTopic = null, length = null) {
   const sp = state.progress.speak || P.emptySpeak();
@@ -1855,7 +1861,9 @@ function stopAudio(discard) {
   o.seconds = (Date.now() - o.startedAt) / 1000;
   a.mr.onstop = () => {
     a.stream.getTracks().forEach(t => t.stop()); a.ctx.close().catch(() => {});
-    o.audioUrl = URL.createObjectURL(new Blob(a.chunks, { type: a.mr.mimeType || 'audio/mp4' }));
+    const blob = new Blob(a.chunks, { type: a.mr.mimeType || 'audio/mp4' });
+    o.audioBlob = blob;   // for the grammar check
+    o.audioUrl = URL.createObjectURL(blob);
     // The recognizer may deliver its last words a moment after stop.
     setTimeout(() => {
       o.text = (a.finalText + a.lastInterim).trim();
@@ -1881,6 +1889,56 @@ function finishTalk() {
   talk.phase = 'result';
   render(); window.scrollTo(0, 0);
   autoSync();
+  if (run.seconds >= 20 && O.signedIn(konto)) checkTalk(talk);
+}
+
+/* ---------- grammar of a talk ---------- */
+// The recording goes to the server (supabase/functions/grammatik): Gemini writes down exactly what
+// was said and finds the grammar errors. Each checked talk counts into progress.grammatik.
+async function checkTalk(t) {
+  if (!t.audioBlob || t.gram?.loading) return;
+  t.gram = { loading: true };
+  if (talk === t && screen === 'sprechen') render();
+  const r = await O.checkGrammar(box, t.audioBlob);
+  if (!r.ok) t.gram = { error: r.error };
+  else {
+    t.gram = { transkript: r.transkript, fehler: r.fehler };
+    commit({ ...state, progress: { ...state.progress, grammatik: GR.recordCheck(state.progress.grammatik, { date: today(), topic: t.topic.id || 'boss', transkript: r.transkript, fehler: r.fehler }) } });
+    autoSync();
+  }
+  if (talk === t && screen === 'sprechen') render();
+}
+
+const topicTitle = id => TOPICS.find(x => x.id === id)?.title || id;
+
+function gramCard(t) {
+  if (!O.signedIn(konto)) return '<div class="card"><p class="small mute">Mit Konto prüft die App nach jeder Aufnahme deine Grammatik.</p></div>';
+  const g = t.gram;
+  if (!g) return t.audioBlob ? '<button class="btn ghost" data-action="talkGram">Grammatik prüfen</button>' : '';
+  if (g.loading) return '<div class="card"><b class="small">Grammatik</b><p class="small mute">Wird geprüft, das dauert etwa 10 Sekunden ...</p></div>';
+  if (g.error) return `<div class="card"><b class="small">Grammatik</b><p class="small">${O.esc(g.error)}</p><button class="btn ghost" data-action="talkGram">Nochmal prüfen</button></div>`;
+  return `<div class="card"><b class="small">Grammatik: ${g.fehler.length ? nPl(g.fehler.length, 'Fehler', 'Fehler') : 'keine Fehler gefunden'}</b>
+    ${g.fehler.map(f => `<div class="gfehler">
+      <p><s>${O.esc(f.falsch)}</s> → <b>${O.esc(f.richtig)}</b></p>
+      <p class="small">${O.esc(f.erklaerung)}</p>
+      <button class="linkbtn" data-topic="${f.thema}">${O.esc(topicTitle(f.thema))} ›</button></div>`).join('')}
+    <details><summary class="linkbtn">So hat die App dich verstanden</summary><p class="small">${GR.markText(g.transkript, g.fehler, O.esc)}</p></details>
+    <button class="linkbtn" data-action="gramOpen">Deine häufigsten Fehler ›</button></div>`;
+}
+
+function grammatik() {
+  const s = GR.stats(state.progress.grammatik, today());
+  return `
+    <div class="bar">${backBtn()}<span></span></div>
+    <h1>Deine häufigsten Fehler</h1>
+    <p class="mute">${s.runs ? `Aus ${nPl(s.runs, 'Aufnahme', 'Aufnahmen')} der letzten 30 Tage: ${nPl(s.fehler, 'Fehler', 'Fehler')}${s.per100 !== null ? `, ${dez(s.per100)} pro 100 Wörter` : ''}.` : 'Noch keine geprüfte Aufnahme. Nach der nächsten Sprech-Challenge siehst du hier, welche Fehler du am häufigsten machst.'}</p>
+    ${s.themen.map((x, i) => `
+      <button class="card cardbtn" data-topic="${x.thema}" style="margin:10px 0">
+        ${i === 0 ? '<span class="tag">zuerst üben</span>' : ''}
+        <h2 style="margin:4px 0 0">${O.esc(topicTitle(x.thema))}</h2>
+        <span class="small mute">${nPl(x.n, 'Fehler', 'Fehler')} · zuletzt: <s>${O.esc(x.beispiel.falsch)}</s> → ${O.esc(x.beispiel.richtig)}</span>
+        ${ic('right', 'chev')}
+      </button>`).join('')}`;
 }
 
 const dez = v => String(v).replace('.', ',');
@@ -1915,6 +1973,7 @@ function summaryResult(t, r, back) {
       <div class="terms">${t.topic.begriffe.map(x => `<span class="term ${r.used.includes(x.wort) ? 'on' : ''}">${r.used.includes(x.wort) ? '✓ ' : ''}${x.wort}</span>`).join('')}</div>
       <details><summary class="linkbtn">Mitschrift ansehen</summary><p class="small">${t.text.replace(/</g, '&lt;')}</p></details></div>`
     : `<div class="card"><p class="small mute">Keine Mitschrift (${r.sr}). Füllwörter und Begriffe fehlen deshalb, die Pausen sind trotzdem gemessen.</p></div>`}
+    ${gramCard(t)}
     ${second ? `<button class="btn" data-action="talkQuit">${t.fromRound && state.current ? 'Zurück zur Runde' : 'Fertig'}</button><button class="btn ghost" data-action="talkAgain">Noch zwei Versuche</button>`
       : `<button class="btn ghost" data-action="talkQuit">${t.fromRound && state.current ? 'Zurück zur Runde' : 'Für heute reicht es'}</button>`}`;
 }
@@ -1999,6 +2058,7 @@ function sprechen() {
     </div>
     ${r.transcript ? `<div class="card"><b class="small">Mitschrift</b><p class="small">${t.text}</p></div>`
       : `<div class="card"><p class="small mute">Keine Mitschrift (${r.sr}). Wörter und Wort-Füllwörter fehlen deshalb. Pausen und ähm sind trotzdem gemessen. Läuft die App über das Home-Bildschirm-Symbol?</p></div>`}
+    ${gramCard(t)}
     <p class="small mute">Pausen sind gut, solange sie bewusst sind. Viele Pausen über 1,5 s heißen meist: Satz nicht zu Ende gedacht.</p>
     <button class="btn ghost" data-action="talkAgain">Nochmal</button>
     <button class="btn" data-action="talkQuit">${NAMES[prev()][1]}</button>`;
@@ -2116,6 +2176,8 @@ const actions = {
   ahm(n = 1) { talk.ahm = Math.max(0, talk.ahm + n); const el = document.getElementById('ahmCount'); if (el) el.textContent = talk.ahm; },
   ahmUndo() { actions.ahm(-1); },
   talkDone() { finishTalk(); },
+  talkGram() { checkTalk(talk); },
+  gramOpen() { show('grammatik'); },
   talkAgain() {
     if (!talk.topic.begriffe) { startTalk(talk.fromRound, talk.boss ? talk.topic : null, talk.length); return; }
     // After the second try a new pair starts.

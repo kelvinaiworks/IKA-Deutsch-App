@@ -574,3 +574,9 @@ h1 + .opts { margin-top: 16px; }
 .woche i { width: 100%; max-width: 28px; min-height: 3px; border-radius: 6px; background: var(--good); }
 .woche b, .woche span { font-size: 13px; line-height: 1.3; font-variant-numeric: tabular-nums; }
 .woche span { color: var(--mute); }
+
+/* Grammar check of a talk: wrong part crossed out, the right one bold, marks in the transcript. */
+.gfehler { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.gfehler p { margin: 0 0 4px; }
+.gfehler s, .cardbtn s { color: var(--danger); text-decoration-thickness: 2px; }
+mark { background: var(--danger-soft); color: var(--danger-deep); border-radius: 4px; padding: 0 2px; }
