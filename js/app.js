@@ -2116,8 +2116,8 @@ function sprechen() {
   if (t.phase === 'rec') return `
     <div class="bar">${back}<span class="tag">Aufnahme</span></div>
     <h1 class="frage">${t.topic.text}</h1>
-    <ol class="schritte kurz">${schritte(t.topic, t.format).map(([name]) => `<li><b>${name}</b></li>`).join('')}</ol>
-    <div class="talkclock"><b id="talkClock">${t.length}</b><small>Sekunden</small></div>
+    <ol class="schritte kurz">${schritte(t.topic, t.format).map(([name, hint]) => `<li>${t.format === 'drei' ? '' : `<small>${name}</small>`}<b>${hint}</b></li>`).join('')}</ol>
+    <div class="talkclock klein"><b id="talkClock">${t.length}</b><small>Sekunden</small></div>
     ${WAVE}
     <p class="live" id="live">${t.srError ? '' : 'Mitschrift startet, sobald du sprichst...'}</p>
     <button class="btn dark" data-action="talkStop">Fertig</button>`;
